@@ -1,0 +1,118 @@
+{
+  "anims": [
+    {
+      "key": "dragon_sleep",
+      "type": "frame",
+      "frameRate": 10,
+      "repeat": -1,
+      "frames": [
+        {
+          "key": "dragon_sleep__f000",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f001",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f002",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f003",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f004",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f005",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f006",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f007",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f008",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f009",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f010",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f011",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f012",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f013",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f014",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f015",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f016",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f017",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f018",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f019",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f020",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f021",
+          "frame": "__BASE"
+        },
+        {
+          "key": "dragon_sleep__f022",
+          "frame": "__BASE"
+        }
+      ]
+    }
+  ],
+  "textureSize": [
+    512,
+    256
+  ],
+  "contentBox": [
+    102,
+    59,
+    410,
+    252
+  ],
+  "origin": [
+    0.5,
+    0.9844
+  ]
+}
