@@ -339,6 +339,7 @@ export interface GameHandle {
     accuracyPct?: number;
     difficulty?: DifficultyId;
     minibossesDefeated?: number;
+    speedrunVariant?: SpeedrunVariant;
   }) => void;
   getAudioDebug?: () => Record<string, unknown>;
   toggleAudioDebug?: (force?: boolean) => boolean;

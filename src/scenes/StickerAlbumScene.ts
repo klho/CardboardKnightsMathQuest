@@ -20,6 +20,7 @@ import {
 } from '../services/storage';
 import { syncGameState } from '../stateBridge';
 import { bindMuteButtonWithDebugLongPress, isCompactMuteViewport } from '../utils/muteButtonHelper';
+import { createFullscreenButton } from '../utils/fullscreenHelper';
 import {
   MASTERY_SPARKLE_TEX,
   ensureMasterySparkleTexture,
@@ -103,6 +104,12 @@ export class StickerAlbumScene extends Phaser.Scene {
     this.focusSection = 'tray';
     this.pageNavIdx = 0;
     this.actionBtnIdx = 0;
+  }
+
+  preload(): void {
+    if (!this.textures.exists('bg_treasure_room')) {
+      this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
+    }
   }
 
   create(): void {
@@ -544,11 +551,27 @@ export class StickerAlbumScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(20);
 
-    // Sound Mute Button (top-right)
+    // Fullscreen & Sound Mute Buttons (top-right)
     const useIconMute = isCompactMuteViewport(w, h);
-    const muteW = useIconMute ? 44 : 114;
+    const fsW = useIconMute ? 38 : 40;
+    const muteW = useIconMute ? 40 : 114;
     const muteH = 34;
-    const muteX = w - 16 - muteW / 2;
+    const topGap = useIconMute ? 6 : 8;
+    const rightMargin = isPortrait ? 12 : 16;
+    const fsX = w - rightMargin - fsW / 2;
+    const muteX = fsX - fsW / 2 - topGap - muteW / 2;
+
+    createFullscreenButton(this, {
+      x: fsX,
+      y: headerY,
+      w: fsW,
+      h: muteH,
+      radius: 12,
+      depth: 20,
+      hitW: Math.min(44, fsW + topGap),
+      hitH: 44,
+    });
+
     this.muteBtnRect = { x: muteX - muteW / 2, y: headerY - muteH / 2, w: muteW, h: muteH };
     this.muteBtnBg = this.add.graphics().setDepth(20);
     this.muteBtnText = this.add
@@ -562,7 +585,7 @@ export class StickerAlbumScene extends Phaser.Scene {
       .setDepth(21);
     this.updateMuteBtnVisual(gameAudio.isMuted());
     const muteZone = this.add
-      .zone(muteX, headerY, Math.max(muteW, 44), Math.max(muteH, 44))
+      .zone(muteX, headerY, Math.max(muteW, 42), Math.max(muteH, 44))
       .setInteractive({ useHandCursor: true })
       .setDepth(22);
     bindMuteButtonWithDebugLongPress(this, muteZone, () => {
@@ -572,8 +595,8 @@ export class StickerAlbumScene extends Phaser.Scene {
     });
 
     // Back button (left of Sound button)
-    const backW = isPortrait || useIconMute ? 86 : 114;
-    const backX = muteX - muteW / 2 - 10 - backW / 2;
+    const backW = isPortrait ? 76 : useIconMute ? 84 : 114;
+    const backX = muteX - muteW / 2 - (useIconMute ? 6 : 10) - backW / 2;
     this.createPillButton(
       backX,
       headerY,

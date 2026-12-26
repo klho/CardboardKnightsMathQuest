@@ -21,6 +21,7 @@ import {
 import { syncGameState } from '../stateBridge';
 import type { LeaderboardEntry, LeaderboardMode } from '../types';
 import { bindMuteButtonWithDebugLongPress, isCompactMuteViewport } from '../utils/muteButtonHelper';
+import { createFullscreenButton } from '../utils/fullscreenHelper';
 import {
   createStyledKnightSprite,
   ensureCosmeticIcons,
@@ -132,6 +133,24 @@ interface ShopSlotVisual {
   item: CosmeticDef;
 }
 
+interface ShopViewportState {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  contentH: number;
+  scrollY: number;
+  targetScrollY: number;
+  maxScrollY: number;
+  contentContainer: Phaser.GameObjects.Container;
+  scrollbarGfx?: Phaser.GameObjects.Graphics;
+  trackX: number;
+  trackY: number;
+  trackW: number;
+  trackH: number;
+  itemRects: Map<number, { top: number; bottom: number }>;
+}
+
 export class TreasureRoomScene extends Phaser.Scene {
   private activeTab: RoomTab = 'collection';
   private collectionGroup: CollectionGroup = 'keepsakes';
@@ -153,6 +172,7 @@ export class TreasureRoomScene extends Phaser.Scene {
   private uiRoot!: Phaser.GameObjects.Container;
   private detailLayer!: Phaser.GameObjects.Container;
   private collectionViewport?: CollectionViewportState;
+  private shopViewport?: ShopViewportState;
   private collectionMaskObjects: Phaser.GameObjects.Graphics[] = [];
   private static readonly SCROLL_TAP_THRESHOLD_PX = 8;
 
@@ -175,6 +195,20 @@ export class TreasureRoomScene extends Phaser.Scene {
     rowIdx: number;
     moved: boolean;
     velocityX: number;
+    velocityY: number;
+    lastTime: number;
+  } | null = null;
+  private shopDragState: {
+    active: boolean;
+    kind: 'content' | 'thumb';
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    startScrollY: number;
+    totalTravel: number;
+    moved: boolean;
     velocityY: number;
     lastTime: number;
   } | null = null;
@@ -260,12 +294,16 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.resetModalBtns = [];
     this.pressedSlot = null;
     this.dragState = null;
+    this.shopDragState = null;
     this.lbDragState = null;
     this.suppressSlotTapUntil = 0;
   }
 
   preload(): void {
     queueThemeHeroPacks(this, getActiveTheme());
+    if (!this.textures.exists('bg_treasure_room')) {
+      this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
+    }
   }
 
   create(): void {
@@ -281,8 +319,10 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.subTabBtns = [];
     this.collectionMaskObjects = [];
     this.collectionViewport = undefined;
+    this.shopViewport = undefined;
     this.pressedSlot = null;
     this.dragState = null;
+    this.shopDragState = null;
     this.lbDragState = null;
 
     this.buildSceneVisuals();
@@ -302,8 +342,10 @@ export class TreasureRoomScene extends Phaser.Scene {
       unsubMute();
       this.destroyCollectionMasks();
       this.collectionViewport = undefined;
+      this.shopViewport = undefined;
       this.pressedSlot = null;
       this.dragState = null;
+      this.shopDragState = null;
       this.lbDragState = null;
       if (this.onResizeBound) {
         this.scale.off('resize', this.onResizeBound);
@@ -418,8 +460,10 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.tweens.killAll();
     this.destroyCollectionMasks();
     this.collectionViewport = undefined;
+    this.shopViewport = undefined;
     this.pressedSlot = null;
     this.dragState = null;
+    this.shopDragState = null;
     this.lbDragState = null;
     const existingChildren = [...this.children.list];
     for (const child of existingChildren) {
@@ -516,9 +560,25 @@ export class TreasureRoomScene extends Phaser.Scene {
     const topY = isShortLandscape ? 22 : Math.max(24, h * 0.05);
     const pillH = isShortLandscape ? 32 : 36;
 
-    // Top-right Mute & Back buttons
-    const muteW = useIconMute ? 44 : 114;
-    const muteX = w - 16 - muteW / 2;
+    // Top-right Fullscreen, Mute, & Back buttons
+    const fsW = useIconMute ? 38 : 40;
+    const muteW = useIconMute ? 40 : 114;
+    const topGap = useIconMute ? 6 : 10;
+    const rightMargin = isPortrait ? 12 : 16;
+    const fsX = w - rightMargin - fsW / 2;
+    const muteX = fsX - fsW / 2 - topGap - muteW / 2;
+
+    createFullscreenButton(this, {
+      x: fsX,
+      y: topY,
+      w: fsW,
+      h: pillH,
+      radius: 12,
+      hitW: Math.min(44, fsW + topGap),
+      hitH: 44,
+      container: this.uiRoot,
+    });
+
     this.muteBtnBg = this.add.graphics();
     this.muteBtnRect = { x: muteX, y: topY, w: muteW, h: pillH };
     this.uiRoot.add(this.muteBtnBg);
@@ -535,14 +595,14 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.uiRoot.add(
       bindMuteButtonWithDebugLongPress(
         this,
-        this.add.zone(muteX, topY, Math.max(muteW, 44), Math.max(pillH, 44)),
+        this.add.zone(muteX, topY, Math.max(muteW, 42), Math.max(pillH, 44)),
         () => this.toggleMute(),
       ),
     );
 
     // Back button
-    const backW = useIconMute ? 86 : 124;
-    const backX = muteX - muteW / 2 - 12 - backW / 2;
+    const backW = useIconMute ? 82 : 124;
+    const backX = muteX - muteW / 2 - topGap - backW / 2;
     const backC = this.add.container(backX, topY);
 
     const backBg = this.add.graphics();
@@ -735,7 +795,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     const isCoarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
     const hintStr = isCoarse
       ? this.activeTab === 'shop'
-        ? 'Tap a pet or trinket to preview, adopt, or equip  •  Tap tabs to switch'
+        ? 'Tap to preview  •  Tap again or Adopt to buy  •  Tap owned to equip'
         : this.activeTab === 'leaderboard'
           ? 'Tap a mode or name filter to view runs  •  Tap tabs to switch'
           : 'Swipe shelves to scroll  •  Tap any collectible to inspect  •  Tap tabs to switch'
@@ -942,8 +1002,8 @@ export class TreasureRoomScene extends Phaser.Scene {
               },
               {
                 shelf: 'speedrun',
-                label: 'Speed-Run Medals & Bonus Trophy',
-                portraitLabel: 'Speed-Run Medals',
+                label: 'Speed-Run Medals & +3s Trophies',
+                portraitLabel: 'Speed-Run & +3s',
               },
               {
                 shelf: 'worlds',
@@ -1471,14 +1531,26 @@ export class TreasureRoomScene extends Phaser.Scene {
       }, []),
     );
 
-    const rowH = availH / shelfConfig.length;
-    const isShort = !isPortrait && rowH < 82;
+    const minRowH = isPortrait ? 92 : 84;
+    const rowH = Math.max(minRowH, availH / shelfConfig.length);
+    const contentH = rowH * shelfConfig.length + 4;
+    const needsScroll = contentH > availH + 2;
+    const scrollGutter = needsScroll ? 14 : 0;
+    const usableShelfW = shelfW - scrollGutter;
+    const shelfCenterX = centerX - scrollGutter / 2;
+
+    const isShort = !isPortrait && rowH < 90;
     const plankH = isShort || isPortrait ? 14 : 16;
     const topGap = isShort ? 5 : 7;
     const bottomGap = isShort ? 4 : 6;
     const cardH = isPortrait
-      ? Math.max(60, Math.min(90, Math.floor(rowH - plankH - 12)))
-      : Math.max(40, Math.min(84, Math.floor(rowH - plankH - topGap - bottomGap - 2)));
+      ? Math.max(62, Math.min(90, Math.floor(rowH - plankH - 12)))
+      : Math.max(54, Math.min(84, Math.floor(rowH - plankH - topGap - bottomGap - 2)));
+
+    const contentContainer = this.add.container(0, 0);
+    this.uiRoot.add(contentContainer);
+
+    const itemRects = new Map<number, { top: number; bottom: number }>();
 
     this.gridRows.forEach((rowIndices, rIdx) => {
       const bandTop = shelvesTop + rowH * rIdx;
@@ -1488,27 +1560,122 @@ export class TreasureRoomScene extends Phaser.Scene {
       const openBottom = plankY - bottomGap;
       const rowCenterY = (openTop + openBottom) / 2;
       this.drawWoodenShelf(
-        centerX,
+        shelfCenterX,
         plankY,
-        shelfW,
+        usableShelfW,
         shelfConfig[rIdx].label,
         true,
         plankH,
+        contentContainer,
       );
 
       const cols = rowIndices.length;
       const gap = isPortrait ? (cols >= 5 ? 7 : 10) : cols >= 5 ? 12 : 16;
       const cardW = isPortrait
-        ? Math.floor((shelfW - gap * (cols - 1) - 6) / cols)
-        : Math.min(168, Math.floor((shelfW - gap * (cols - 1) - 12) / cols));
+        ? Math.floor((usableShelfW - gap * (cols - 1) - 6) / cols)
+        : Math.min(168, Math.floor((usableShelfW - gap * (cols - 1) - 12) / cols));
       const totalRowW = cols * cardW + (cols - 1) * gap;
-      const startX = centerX - totalRowW / 2 + cardW / 2;
+      const startX = shelfCenterX - totalRowW / 2 + cardW / 2;
 
       rowIndices.forEach((itemIdx, colIdx) => {
         const cx = startX + colIdx * (cardW + gap);
-        this.createShopSlot(itemIdx, cx, rowCenterY, cardW, cardH, isPortrait);
+        this.createShopSlot(itemIdx, cx, rowCenterY, cardW, cardH, isPortrait, contentContainer);
+        itemRects.set(itemIdx, {
+          top: bandTop - shelvesTop,
+          bottom: bandBottom - shelvesTop,
+        });
       });
     });
+
+    if (needsScroll) {
+      const viewLeft = centerX - shelfW / 2;
+      const maskGfx = this.make.graphics({ x: 0, y: 0 }, false);
+      maskGfx.fillStyle(0xffffff, 1);
+      maskGfx.fillRect(viewLeft - 6, shelvesTop - 4, usableShelfW + 12, availH + 8);
+      contentContainer.setMask(maskGfx.createGeometryMask());
+      this.collectionMaskObjects.push(maskGfx);
+
+      const trackW = 6;
+      const trackX = centerX + shelfW / 2 - trackW - 1;
+      const trackY = shelvesTop + 4;
+      const trackH = Math.max(30, availH - 8);
+      const scrollbarGfx = this.add.graphics();
+      this.uiRoot.add(scrollbarGfx);
+
+      this.shopViewport = {
+        left: viewLeft,
+        top: shelvesTop,
+        width: usableShelfW,
+        height: availH,
+        contentH,
+        scrollY: 0,
+        targetScrollY: 0,
+        maxScrollY: Math.max(0, contentH - availH),
+        contentContainer,
+        scrollbarGfx,
+        trackX,
+        trackY,
+        trackW,
+        trackH,
+        itemRects,
+      };
+      this.ensureSelectedShopSlotVisible(true);
+      this.updateShopScrollVisuals();
+    } else {
+      this.shopViewport = undefined;
+    }
+  }
+
+  private updateShopScrollVisuals(): void {
+    const vp = this.shopViewport;
+    if (!vp) return;
+    vp.contentContainer.y = -vp.scrollY;
+    if (vp.scrollbarGfx && vp.maxScrollY > 0) {
+      const sb = vp.scrollbarGfx;
+      sb.clear();
+      const ratio = Math.min(1, vp.height / Math.max(1, vp.contentH));
+      const thumbH = Math.max(22, Math.round(vp.trackH * ratio));
+      const thumbY =
+        vp.trackY + Math.round(((vp.trackH - thumbH) * vp.scrollY) / Math.max(1, vp.maxScrollY));
+
+      sb.fillStyle(0x3e2212, 0.62);
+      sb.fillRoundedRect(vp.trackX, vp.trackY, vp.trackW, vp.trackH, 3);
+      sb.fillStyle(0xffca28, 0.94);
+      sb.fillRoundedRect(vp.trackX, thumbY, vp.trackW, thumbH, 3);
+    }
+  }
+
+  private updateShopScrollAnimation(dt: number): void {
+    const vp = this.shopViewport;
+    if (!vp || vp.maxScrollY <= 0) return;
+    const ease = 1 - Math.exp(-16 * dt);
+    const diffY = vp.targetScrollY - vp.scrollY;
+    if (Math.abs(diffY) > 0.35) {
+      vp.scrollY += diffY * ease;
+      this.updateShopScrollVisuals();
+    } else if (vp.scrollY !== vp.targetScrollY) {
+      vp.scrollY = vp.targetScrollY;
+      this.updateShopScrollVisuals();
+    }
+  }
+
+  private ensureSelectedShopSlotVisible(immediate = false): void {
+    const vp = this.shopViewport;
+    if (!vp || vp.maxScrollY <= 0) return;
+    const rect = vp.itemRects.get(this.selectedIdx);
+    if (!rect) return;
+    const pad = 6;
+    let nextTarget = vp.targetScrollY;
+    if (rect.top - pad < nextTarget) {
+      nextTarget = rect.top - pad;
+    } else if (rect.bottom + pad > nextTarget + vp.height) {
+      nextTarget = rect.bottom + pad - vp.height;
+    }
+    vp.targetScrollY = Phaser.Math.Clamp(nextTarget, 0, vp.maxScrollY);
+    if (immediate) {
+      vp.scrollY = vp.targetScrollY;
+      this.updateShopScrollVisuals();
+    }
   }
 
   private createShopSlot(
@@ -1518,6 +1685,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     cardW: number,
     cardH: number,
     isPortrait: boolean,
+    parentContainer: Phaser.GameObjects.Container = this.uiRoot,
   ): void {
     const item = COSMETICS[itemIdx];
     const save = getSave();
@@ -1615,16 +1783,15 @@ export class TreasureRoomScene extends Phaser.Scene {
     const hit = this.add
       .zone(0, 0, Math.max(cardW, 44), Math.max(cardH, 44))
       .setInteractive({ useHandCursor: true })
-      .on('pointerover', (pointer: Phaser.Input.Pointer) => {
-        if (this.isTouchOrDraggingPointer(pointer)) return;
-        if (this.focusSection !== 'items' || this.selectedIdx !== itemIdx) {
-          this.focusSection = 'items';
-          this.selectedIdx = itemIdx;
-          this.refreshSelectionVisuals();
-        }
-      })
       .on('pointerdown', (pointer: Phaser.Input.Pointer) => {
         if (this.resetModalStep !== 0) return;
+        if (
+          this.shopViewport &&
+          this.shopViewport.maxScrollY > 0 &&
+          (pointer.y < this.shopViewport.top || pointer.y > this.shopViewport.top + this.shopViewport.height)
+        ) {
+          return;
+        }
         this.pressedSlot = {
           tab: 'shop',
           pointerId: pointer.id,
@@ -1636,6 +1803,13 @@ export class TreasureRoomScene extends Phaser.Scene {
       .on('pointerup', (pointer: Phaser.Input.Pointer) => {
         if (this.resetModalStep !== 0) return;
         if (this.shouldSuppressScrollTap(pointer)) return;
+        if (
+          this.shopViewport &&
+          this.shopViewport.maxScrollY > 0 &&
+          (pointer.y < this.shopViewport.top || pointer.y > this.shopViewport.top + this.shopViewport.height)
+        ) {
+          return;
+        }
         const pressed = this.pressedSlot;
         if (
           !pressed ||
@@ -1656,16 +1830,12 @@ export class TreasureRoomScene extends Phaser.Scene {
         const alreadySelected = this.focusSection === 'items' && this.selectedIdx === itemIdx;
         this.focusSection = 'items';
         this.selectedIdx = itemIdx;
+        this.ensureSelectedShopSlotVisible(false);
         this.refreshSelectionVisuals();
         if (alreadySelected || owned) {
           this.activateShopItem(itemIdx);
         } else {
-          // On touch/click, allow immediate buy if affordable, or preview first
-          if (getSave().totalGems >= item.cost) {
-            this.activateShopItem(itemIdx);
-          } else {
-            gameAudio.playMove();
-          }
+          gameAudio.playMove();
         }
       });
     c.add(hit);
@@ -1676,7 +1846,7 @@ export class TreasureRoomScene extends Phaser.Scene {
       baseIconY: iconY,
       item,
     };
-    this.uiRoot.add(c);
+    parentContainer.add(c);
   }
 
   private activateShopItem(itemIdx: number): void {
@@ -1788,7 +1958,10 @@ export class TreasureRoomScene extends Phaser.Scene {
   ): { originY: number; scale: number } {
     // Each 512x512 collectible frame places its artwork in the lower half; match each sheet's
     // true visual center & content height so all items align cleanly in slots and the detail plaque.
-    if (textureKey === 'collectibles_grades' || textureKey === 'collectibles_skill_ranks') {
+    if (
+      textureKey === 'collectibles_grades' ||
+      textureKey === 'collectibles_skill_ranks'
+    ) {
       return {
         originY: 0.70,
         scale: (boxSize * (fillRatio * 1.04)) / 296,
@@ -2887,6 +3060,8 @@ export class TreasureRoomScene extends Phaser.Scene {
       this.focusSection = sections[nextIdx];
       if (this.activeTab === 'collection' && this.focusSection === 'items') {
         this.ensureSelectedCollectibleVisible(false);
+      } else if (this.activeTab === 'shop' && this.focusSection === 'items') {
+        this.ensureSelectedShopSlotVisible(false);
       }
       gameAudio.playMove();
       this.refreshSelectionVisuals();
@@ -2915,7 +3090,7 @@ export class TreasureRoomScene extends Phaser.Scene {
       this.handleConfirm();
     });
 
-    // Collection shelf & Records list pointer drag scrolling
+    // Collection shelf, Pet Shop, & Records list pointer drag scrolling
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.resetModalStep !== 0) return;
       if (this.activeTab === 'collection') {
@@ -2937,6 +3112,55 @@ export class TreasureRoomScene extends Phaser.Scene {
           velocityY: 0,
           lastTime: this.time.now,
         };
+      } else if (this.activeTab === 'shop' && this.shopViewport && this.shopViewport.maxScrollY > 0) {
+        const vp = this.shopViewport;
+        if (
+          pointer.x >= vp.trackX - 8 &&
+          pointer.x <= vp.trackX + vp.trackW + 10 &&
+          pointer.y >= vp.trackY - 4 &&
+          pointer.y <= vp.trackY + vp.trackH + 4
+        ) {
+          const ratio = Phaser.Math.Clamp((pointer.y - vp.trackY) / Math.max(1, vp.trackH), 0, 1);
+          vp.targetScrollY = ratio * vp.maxScrollY;
+          vp.scrollY = vp.targetScrollY;
+          this.updateShopScrollVisuals();
+          this.shopDragState = {
+            active: true,
+            kind: 'thumb',
+            pointerId: pointer.id,
+            startX: pointer.x,
+            startY: pointer.y,
+            lastX: pointer.x,
+            lastY: pointer.y,
+            startScrollY: vp.scrollY,
+            totalTravel: TreasureRoomScene.SCROLL_TAP_THRESHOLD_PX + 1,
+            moved: true,
+            velocityY: 0,
+            lastTime: this.time.now,
+          };
+          return;
+        }
+        if (
+          pointer.x >= vp.left &&
+          pointer.x <= vp.left + vp.width + 16 &&
+          pointer.y >= vp.top &&
+          pointer.y <= vp.top + vp.height
+        ) {
+          this.shopDragState = {
+            active: true,
+            kind: 'content',
+            pointerId: pointer.id,
+            startX: pointer.x,
+            startY: pointer.y,
+            lastX: pointer.x,
+            lastY: pointer.y,
+            startScrollY: vp.scrollY,
+            totalTravel: 0,
+            moved: false,
+            velocityY: 0,
+            lastTime: this.time.now,
+          };
+        }
       } else if (this.activeTab === 'leaderboard' && this.lbTableLayout && this.lbAllEntries.length > 0) {
         const { leftX, tableTop, panelW, tableH } = this.lbTableLayout;
         if (
@@ -2972,6 +3196,50 @@ export class TreasureRoomScene extends Phaser.Scene {
         if (pressDist > TreasureRoomScene.SCROLL_TAP_THRESHOLD_PX) {
           this.pressedSlot = null;
           this.suppressSlotTapUntil = Math.max(this.suppressSlotTapUntil, this.time.now + 130);
+        }
+      }
+
+      // Pet & Trinket Shop vertical drag scrolling
+      const shopDs = this.shopDragState;
+      const shopVp = this.shopViewport;
+      if (shopDs?.active && pointer.id === shopDs.pointerId) {
+        if (this.activeTab !== 'shop' || this.resetModalStep !== 0 || !shopVp || shopVp.maxScrollY <= 0) {
+          this.shopDragState = null;
+        } else {
+          const dx = pointer.x - shopDs.lastX;
+          const dy = pointer.y - shopDs.lastY;
+          shopDs.totalTravel += Math.hypot(dx, dy);
+          const netDist = Math.hypot(pointer.x - shopDs.startX, pointer.y - shopDs.startY);
+          if (
+            !shopDs.moved &&
+            (shopDs.totalTravel > TreasureRoomScene.SCROLL_TAP_THRESHOLD_PX ||
+              netDist > TreasureRoomScene.SCROLL_TAP_THRESHOLD_PX)
+          ) {
+            shopDs.moved = true;
+            this.pressedSlot = null;
+          }
+          const now = this.time.now;
+          const dtMs = Math.max(8, now - shopDs.lastTime);
+          if (shopDs.kind === 'thumb') {
+            const totalDy = pointer.y - shopDs.startY;
+            const trackRatio = totalDy / Math.max(1, shopVp.trackH);
+            shopVp.targetScrollY = Phaser.Math.Clamp(
+              shopDs.startScrollY + trackRatio * shopVp.maxScrollY,
+              0,
+              shopVp.maxScrollY,
+            );
+            shopVp.scrollY = shopVp.targetScrollY;
+            shopDs.velocityY = 0;
+            this.updateShopScrollVisuals();
+          } else if (shopDs.moved) {
+            shopVp.targetScrollY = Phaser.Math.Clamp(shopVp.targetScrollY - dy, 0, shopVp.maxScrollY);
+            shopVp.scrollY = shopVp.targetScrollY;
+            shopDs.velocityY = (-dy / dtMs) * 16;
+            this.updateShopScrollVisuals();
+          }
+          shopDs.lastX = pointer.x;
+          shopDs.lastY = pointer.y;
+          shopDs.lastTime = now;
         }
       }
 
@@ -3095,6 +3363,22 @@ export class TreasureRoomScene extends Phaser.Scene {
         this.pressedSlot = null;
       }
 
+      const shopDs = this.shopDragState;
+      const shopVp = this.shopViewport;
+      if (shopDs && pointer.id === shopDs.pointerId) {
+        if (shopDs.moved || shopDs.totalTravel > TreasureRoomScene.SCROLL_TAP_THRESHOLD_PX) {
+          this.suppressSlotTapUntil = this.time.now + 130;
+          if (shopDs.moved && shopDs.kind === 'content' && shopVp && shopVp.maxScrollY > 0) {
+            shopVp.targetScrollY = Phaser.Math.Clamp(
+              shopVp.targetScrollY + shopDs.velocityY * 7,
+              0,
+              shopVp.maxScrollY,
+            );
+          }
+        }
+        this.shopDragState = null;
+      }
+
       const lbDs = this.lbDragState;
       if (lbDs && pointer.id === lbDs.pointerId) {
         if (lbDs.moved || lbDs.totalTravel > TreasureRoomScene.SCROLL_TAP_THRESHOLD_PX) {
@@ -3132,7 +3416,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.input.on('pointerup', finishDrag);
     this.input.on('pointerupoutside', finishDrag);
 
-    // Mouse wheel / trackpad scrolling over the Collection viewport
+    // Mouse wheel / trackpad scrolling over the Collection or Pet Shop viewports
     this.input.on(
       'wheel',
       (
@@ -3141,7 +3425,20 @@ export class TreasureRoomScene extends Phaser.Scene {
         deltaX: number,
         deltaY: number,
       ) => {
-        if (this.activeTab !== 'collection' || this.resetModalStep !== 0) return;
+        if (this.resetModalStep !== 0) return;
+        if (this.activeTab === 'shop' && this.shopViewport && this.shopViewport.maxScrollY > 0) {
+          const vp = this.shopViewport;
+          if (
+            pointer.x >= vp.left - 8 &&
+            pointer.x <= vp.left + vp.width + 24 &&
+            pointer.y >= vp.top - 6 &&
+            pointer.y <= vp.top + vp.height + 6
+          ) {
+            vp.targetScrollY = Phaser.Math.Clamp(vp.targetScrollY + deltaY * 0.7, 0, vp.maxScrollY);
+          }
+          return;
+        }
+        if (this.activeTab !== 'collection') return;
         const vp = this.collectionViewport;
         if (!vp || !this.isPointerInCollectionViewport(pointer, false)) return;
 
@@ -3171,7 +3468,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     const evType = (pointer.event as PointerEvent | undefined)?.pointerType;
     if (pointer.wasTouch || evType === 'touch') return true;
     if (pointer.isDown) return true;
-    if (this.pressedSlot || this.dragState?.active || this.lbDragState?.active) return true;
+    if (this.pressedSlot || this.dragState?.active || this.shopDragState?.active || this.lbDragState?.active) return true;
     if (this.time.now < this.suppressSlotTapUntil) return true;
     return false;
   }
@@ -3184,6 +3481,15 @@ export class TreasureRoomScene extends Phaser.Scene {
         this.dragState.moved ||
         this.dragState.totalTravel > threshold ||
         Math.hypot(pointer.x - this.dragState.startX, pointer.y - this.dragState.startY) > threshold
+      ) {
+        return true;
+      }
+    }
+    if (this.shopDragState && this.shopDragState.pointerId === pointer.id) {
+      if (
+        this.shopDragState.moved ||
+        this.shopDragState.totalTravel > threshold ||
+        Math.hypot(pointer.x - this.shopDragState.startX, pointer.y - this.shopDragState.startY) > threshold
       ) {
         return true;
       }
@@ -3257,6 +3563,8 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.selectedIdx = visible[nextPos];
     if (this.activeTab === 'collection') {
       this.ensureSelectedCollectibleVisible(false);
+    } else if (this.activeTab === 'shop') {
+      this.ensureSelectedShopSlotVisible(false);
     }
     this.refreshSelectionVisuals();
     this.pushState();
@@ -3279,6 +3587,9 @@ export class TreasureRoomScene extends Phaser.Scene {
             : this.activeTab === 'shop'
               ? 'items'
               : 'lb_controls';
+        if (this.activeTab === 'shop') {
+          this.ensureSelectedShopSlotVisible(false);
+        }
         this.refreshSelectionVisuals();
         this.pushState();
       }
@@ -3379,6 +3690,8 @@ export class TreasureRoomScene extends Phaser.Scene {
       this.selectedIdx = nextRow[Math.max(0, Math.min(nextRow.length - 1, nextC))];
       if (this.activeTab === 'collection') {
         this.ensureSelectedCollectibleVisible(false);
+      } else if (this.activeTab === 'shop') {
+        this.ensureSelectedShopSlotVisible(false);
       }
     }
 
@@ -3863,6 +4176,7 @@ export class TreasureRoomScene extends Phaser.Scene {
         }
       }
     } else if (this.activeTab === 'shop') {
+      this.updateShopScrollAnimation(dt);
       const t = time * 0.0035;
       for (let idx = 0; idx < this.shopSlots.length; idx++) {
         const slot = this.shopSlots[idx];

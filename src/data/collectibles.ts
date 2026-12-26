@@ -89,6 +89,8 @@ export type CollectibleId =
   | 'speed_silver'
   | 'speed_gold'
   | 'speed_time_bonus'
+  | 'speed_bonus_15'
+  | 'speed_bonus_25'
   | 'world_ninja'
   | 'world_wizard'
   | 'world_space'
@@ -116,6 +118,7 @@ export interface CollectibleDef {
   textureKey:
     | 'collectibles_tower'
     | 'collectibles_speed'
+    | 'collectibles_speed_bonus'
     | 'collectibles_worlds'
     | 'collectibles_grades'
     | 'collectibles_skill_ranks';
@@ -292,7 +295,7 @@ export const COLLECTIBLES: CollectibleDef[] = [
     textureKey: 'collectibles_speed',
     frame: 0,
     hint: 'Finish a Speed-Run challenge!',
-    description: 'Earned for dashing boldly through the Speed-Run hallways!',
+    description: 'A gleaming bronze winged medal earned for finishing a Classic 60s Speed-Run challenge!',
   },
   {
     id: 'speed_silver',
@@ -302,7 +305,7 @@ export const COLLECTIBLES: CollectibleDef[] = [
     textureKey: 'collectibles_speed',
     frame: 1,
     hint: 'Solve 8 or more puzzles in one Speed-Run!',
-    description: 'A gleaming silver winged medal for swift and steady thinking!',
+    description: 'A gleaming silver winged medal earned for solving 8+ puzzles in a single Classic 60s Speed-Run!',
   },
   {
     id: 'speed_gold',
@@ -312,7 +315,7 @@ export const COLLECTIBLES: CollectibleDef[] = [
     textureKey: 'collectibles_speed',
     frame: 2,
     hint: 'Solve 15 or more puzzles in one Speed-Run!',
-    description: 'The legendary winged trophy of the fastest math knight in the realm!',
+    description: 'The legendary gold winged starry trophy earned for solving 15+ puzzles in a single Classic 60s Speed-Run!',
   },
   {
     id: 'speed_time_bonus',
@@ -321,8 +324,28 @@ export const COLLECTIBLES: CollectibleDef[] = [
     shelf: 'speedrun',
     textureKey: 'collectibles_worlds',
     frame: 5,
-    hint: 'Finish a Speed-Run in Time Bonus (+3s) mode!',
-    description: 'An electric gold sticker earned for conquering the +3s Time Bonus clock!',
+    hint: 'Solve at least 1 puzzle and finish a Speed-Run (+3s) Time Bonus challenge!',
+    description: 'An electric gold lightning bolt sticker earned for finishing a Speed-Run (+3s) Time Bonus challenge!',
+  },
+  {
+    id: 'speed_bonus_15',
+    name: 'Time Bonus 15+ Medal',
+    categoryLabel: 'Medal',
+    shelf: 'speedrun',
+    textureKey: 'collectibles_speed_bonus',
+    frame: 0,
+    hint: 'Solve 15 or more puzzles in one Speed-Run (+3s) run!',
+    description: 'A gleaming silver winged medal with a lightning stopwatch for solving 15+ puzzles in a single Speed-Run +3s run!',
+  },
+  {
+    id: 'speed_bonus_25',
+    name: 'Time Bonus 25+ Trophy',
+    categoryLabel: 'Trophy',
+    shelf: 'speedrun',
+    textureKey: 'collectibles_speed_bonus',
+    frame: 1,
+    hint: 'Solve 25 or more puzzles in one Speed-Run (+3s) run!',
+    description: 'The legendary gold winged lightning trophy for solving 25+ puzzles in a single Speed-Run +3s run!',
   },
 
   // Keepsakes Shelf 3: Theme World Collectibles (5)
@@ -449,8 +472,16 @@ export function evaluateModeCollectibles(params: {
     if (params.solvedCount >= 15) {
       earned.push('speed_gold');
     }
-    if (params.speedrunVariant === 'time_bonus' && params.solvedCount >= 1) {
-      earned.push('speed_time_bonus');
+    if (params.speedrunVariant === 'time_bonus') {
+      if (params.solvedCount >= 1) {
+        earned.push('speed_time_bonus');
+      }
+      if (params.solvedCount >= 15) {
+        earned.push('speed_bonus_15');
+      }
+      if (params.solvedCount >= 25) {
+        earned.push('speed_bonus_25');
+      }
     }
   }
 

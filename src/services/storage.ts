@@ -61,6 +61,11 @@ const VALID_SKILLS: SkillFloorId[] = [
   'fractions',
   'decimals',
   'factoring',
+  'ratios',
+  'negatives',
+  'pre_algebra',
+  'coordinates',
+  'powers',
 ];
 
 const DEFAULT_SAVE: SaveData = {
@@ -199,16 +204,29 @@ function sanitizeSave(raw: unknown): SaveData {
   const endings = Array.isArray(obj.endingsSeen)
     ? obj.endingsSeen.filter((e): e is EndingType => validEndings.includes(e as EndingType))
     : [];
-  const rawCollectibles = Array.isArray(obj.collectibles)
-    ? obj.collectibles.filter((c): c is CollectibleId =>
-        VALID_COLLECTIBLE_IDS.includes(c as CollectibleId),
-      )
-    : [];
+  // Migrate legacy Speed-Run +3s milestone IDs (speed_bonus_20 -> 15+, speed_bonus_30 -> 15+ & 25+; drop 10+)
+  const migrateLegacySpeedBonusId = (rawId: unknown): CollectibleId[] => {
+    if (rawId === 'speed_bonus_30') return ['speed_bonus_15', 'speed_bonus_25'];
+    if (rawId === 'speed_bonus_20') return ['speed_bonus_15'];
+    if (typeof rawId === 'string' && VALID_COLLECTIBLE_IDS.includes(rawId as CollectibleId)) {
+      return [rawId as CollectibleId];
+    }
+    return [];
+  };
+
+  const rawCollectibles: CollectibleId[] = [];
+  if (Array.isArray(obj.collectibles)) {
+    for (const c of obj.collectibles) {
+      rawCollectibles.push(...migrateLegacySpeedBonusId(c));
+    }
+  }
   const collectibleCounts: Partial<Record<CollectibleId, number>> = {};
   if (obj.collectibleCounts && typeof obj.collectibleCounts === 'object') {
     for (const [k, v] of Object.entries(obj.collectibleCounts)) {
-      if (VALID_COLLECTIBLE_IDS.includes(k as CollectibleId) && typeof v === 'number' && Number.isFinite(v) && v >= 1) {
-        collectibleCounts[k as CollectibleId] = Math.floor(v);
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 1) continue;
+      const count = Math.floor(v);
+      for (const mappedId of migrateLegacySpeedBonusId(k)) {
+        collectibleCounts[mappedId] = Math.max(collectibleCounts[mappedId] ?? 0, count);
       }
     }
   }
@@ -222,16 +240,17 @@ function sanitizeSave(raw: unknown): SaveData {
     }
   }
   const collectibles = Array.from(collectibleSet);
-  const perfectCollectibles = Array.isArray(obj.perfectCollectibles)
-    ? Array.from(
-        new Set(
-          obj.perfectCollectibles.filter(
-            (c): c is CollectibleId =>
-              VALID_COLLECTIBLE_IDS.includes(c as CollectibleId) && collectibleSet.has(c as CollectibleId),
-          ),
-        ),
-      )
-    : [];
+  const perfectCollectiblesSet = new Set<CollectibleId>();
+  if (Array.isArray(obj.perfectCollectibles)) {
+    for (const c of obj.perfectCollectibles) {
+      for (const mappedId of migrateLegacySpeedBonusId(c)) {
+        if (collectibleSet.has(mappedId)) {
+          perfectCollectiblesSet.add(mappedId);
+        }
+      }
+    }
+  }
+  const perfectCollectibles = Array.from(perfectCollectiblesSet);
 
   let legacyRefundGems = 0;
   if (Array.isArray(obj.unlockedCosmetics)) {

@@ -55,6 +55,7 @@ import {
 } from '../utils/knightAppearance';
 import { triggerHeroPetReaction, triggerHeroPetTap } from '../utils/heroTrinket';
 import { bindMuteButtonWithDebugLongPress } from '../utils/muteButtonHelper';
+import { createFullscreenButton } from '../utils/fullscreenHelper';
 import {
   ensureQuirkAndCelebrationTextures,
   playDoorKnockQuirk,
@@ -533,11 +534,37 @@ export class GameScene extends Phaser.Scene {
     this.scrollVelocity = 0;
   }
 
+  private queueGameSceneExtraImages(): boolean {
+    const gameImages: readonly [string, string][] = [
+      ['tier_stairway', 'assets/sprites/tier_stairway.png'],
+      ['boss_tincan_troll', 'assets/sprites/boss_tincan_troll.png'],
+      ['boss_clockwork_owl', 'assets/sprites/boss_clockwork_owl.png'],
+      ['boss_clockwork_golem', 'assets/sprites/boss_clockwork_golem.png'],
+      ['boss_slime_jester', 'assets/sprites/boss_slime_jester.png'],
+      ['boss_frost_yeti', 'assets/sprites/boss_frost_yeti.png'],
+      ['boss_cardboard_dragon', 'assets/sprites/boss_cardboard_dragon.png'],
+    ];
+    let queued = false;
+    for (const [key, url] of gameImages) {
+      if (!this.textures.exists(key)) {
+        this.load.image(key, url);
+        queued = true;
+      }
+    }
+    return queued;
+  }
+
   preload(): void {
     queueThemeHeroPacks(this, getActiveTheme());
+    if (this.initialPreviewRoom !== null) {
+      this.queueGameSceneExtraImages();
+    }
   }
 
   create(): void {
+    if (this.initialPreviewRoom === null && this.queueGameSceneExtraImages()) {
+      this.load.start();
+    }
     const { width, height } = this.scale;
     this.ensureStreakSparkleTextures();
     ensureQuirkAndCelebrationTextures(this);
@@ -1028,10 +1055,26 @@ export class GameScene extends Phaser.Scene {
     const topY = Math.max(26, h * 0.052);
     const pillH = 38;
 
-    // Right side buttons: Menu & Mute
-    const btnSize = 40;
-    const muteX = w - 16 - btnSize / 2;
-    const menuX = muteX - btnSize - 10;
+    // Right side buttons: Menu, Mute, & Fullscreen
+    const btnSize = isCompact ? 34 : 40;
+    const btnGap = isCompact ? 6 : 10;
+    const rightMargin = isCompact ? 10 : 16;
+    const fsX = w - rightMargin - btnSize / 2;
+    const muteX = fsX - btnSize - btnGap;
+    const menuX = muteX - btnSize - btnGap;
+    const btnHitW = isCompact ? Math.min(44, btnSize + btnGap) : 44;
+
+    // Fullscreen toggle button
+    createFullscreenButton(this, {
+      x: fsX,
+      y: topY,
+      w: btnSize,
+      h: pillH,
+      radius: 12,
+      hitW: btnHitW,
+      hitH: 44,
+      container: this.hudLayer,
+    });
 
     // Mute button
     this.muteBtnBg = this.add.graphics();
@@ -1040,7 +1083,7 @@ export class GameScene extends Phaser.Scene {
 
     this.muteLabel = this.add
       .text(muteX, topY, '', {
-        fontSize: '18px',
+        fontSize: isCompact ? '16px' : '18px',
       })
       .setOrigin(0.5);
     this.hudLayer.add(this.muteLabel);
@@ -1049,7 +1092,7 @@ export class GameScene extends Phaser.Scene {
     this.hudLayer.add(
       bindMuteButtonWithDebugLongPress(
         this,
-        this.add.zone(muteX, topY, 44, 44),
+        this.add.zone(muteX, topY, btnHitW, 44),
         () => this.toggleMute(),
       ),
     );
@@ -1064,12 +1107,12 @@ export class GameScene extends Phaser.Scene {
 
     this.hudLayer.add(
       this.add
-        .text(menuX, topY, '🏠', { fontSize: '18px' })
+        .text(menuX, topY, '🏠', { fontSize: isCompact ? '16px' : '18px' })
         .setOrigin(0.5),
     );
     this.hudLayer.add(
       this.add
-        .zone(menuX, topY, 44, 44)
+        .zone(menuX, topY, btnHitW, 44)
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => {
           gameAudio.playMove();
@@ -1081,10 +1124,10 @@ export class GameScene extends Phaser.Scene {
     const leftInset = isCompact ? 64 : 20;
 
     // Gems Pill width (computed first so Room Pill never collides with right-side buttons)
-    const gemPillW = isCompact ? 74 : 104;
+    const gemPillW = isCompact ? 66 : 104;
 
     // Room / Mode Pill
-    const maxCompactRoomW = Math.max(92, menuX - btnSize / 2 - 10 - leftInset - gemPillW - 8);
+    const maxCompactRoomW = Math.max(88, menuX - btnSize / 2 - 8 - leftInset - gemPillW - 8);
     const roomPillW = isCompact ? Math.min(118, maxCompactRoomW) : 156;
     this.hudRoomMaxTextW = roomPillW - 22;
     const roomX = leftInset + roomPillW / 2;
@@ -1340,7 +1383,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.timerBarFill || !this.timerLabel) return;
     const rect = this.timerBarFill.getData('barRect') as { x: number; y: number; w: number; h: number };
     const ratio = Phaser.Math.Clamp(this.timeRemaining / SPEEDRUN_SECONDS, 0, 1);
-    this.timerBarFill.clear();
+    const fillW = Math.round(Math.max(8, rect.w * ratio));
     const color =
       this.speedrunVariant === 'time_bonus'
         ? ratio > 0.35
@@ -1353,8 +1396,15 @@ export class GameScene extends Phaser.Scene {
           : ratio > 0.18
             ? 0xffa726
             : 0xef5350;
-    this.timerBarFill.fillStyle(color, 1);
-    this.timerBarFill.fillRoundedRect(rect.x, rect.y, Math.max(8, rect.w * ratio), rect.h, 9);
+    const prevW = this.timerBarFill.getData('lastFillW') as number | undefined;
+    const prevColor = this.timerBarFill.getData('lastColor') as number | undefined;
+    if (prevW !== fillW || prevColor !== color) {
+      this.timerBarFill.clear();
+      this.timerBarFill.fillStyle(color, 1);
+      this.timerBarFill.fillRoundedRect(rect.x, rect.y, fillW, rect.h, 9);
+      this.timerBarFill.setData('lastFillW', fillW);
+      this.timerBarFill.setData('lastColor', color);
+    }
     const icon = this.speedrunVariant === 'time_bonus' ? '⚡' : '⏳';
     const nextText = `${icon} ${Math.ceil(Math.max(0, this.timeRemaining))}s`;
     if (this.timerLabel.text !== nextText) {

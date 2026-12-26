@@ -39,6 +39,7 @@ import {
   queueThemeHeroPacks,
 } from '../utils/knightAppearance';
 import { bindMuteButtonWithDebugLongPress, isCompactMuteViewport } from '../utils/muteButtonHelper';
+import { createFullscreenButton } from '../utils/fullscreenHelper';
 import {
   ensureQuirkAndCelebrationTextures,
   playKnightTapQuirk,
@@ -178,8 +179,9 @@ export class TitleScene extends Phaser.Scene {
   private enabledTopicIds: Set<SkillFloorId> = new Set(TOWER_PROBLEM_TYPES.map((t) => t.id));
   private selectedTopicChipIdx = 0; // 0 = All, 1..10 = TOWER_PROBLEM_TYPES
 
-  // Scrollable viewport states (Skill Floors vertical grid & Tower/Practice horizontal topic filter)
+  // Scrollable viewport states (Skill Floors vertical grid, Practice horizontal topic filter, and full-page menu scroll)
   private skillGridScroll?: VerticalScrollViewport;
+  private pageScroll?: VerticalScrollViewport;
   private topicBarScroll?: HorizontalScrollViewport;
   private topicChipContainers: Phaser.GameObjects.Container[] = [];
   private topicStripBg?: Phaser.GameObjects.Graphics;
@@ -188,7 +190,7 @@ export class TitleScene extends Phaser.Scene {
   private static readonly SCROLL_TAP_THRESHOLD_PX = 9;
 
   private activeScrollDrag?: {
-    kind: 'skill_content' | 'skill_thumb' | 'topic_content' | 'topic_thumb';
+    kind: 'skill_content' | 'skill_thumb' | 'page_content' | 'page_thumb' | 'topic_content' | 'topic_thumb';
     pointerId: number;
     startPointerX: number;
     startPointerY: number;
@@ -343,6 +345,11 @@ export class TitleScene extends Phaser.Scene {
         this.skillGridScroll.contentContainer?.clearMask(true);
         this.skillGridScroll.maskGfx?.destroy();
         this.skillGridScroll = undefined;
+      }
+      if (this.pageScroll) {
+        this.pageScroll.contentContainer?.clearMask(true);
+        this.pageScroll.maskGfx?.destroy();
+        this.pageScroll = undefined;
       }
       if (this.topicBarScroll) {
         this.topicBarScroll.contentContainer?.clearMask(true);
@@ -501,6 +508,7 @@ export class TitleScene extends Phaser.Scene {
         const curIdx = rows.indexOf(this.themeFocusRow);
         const step = ev.shiftKey ? -1 : 1;
         this.themeFocusRow = rows[(curIdx + step + rows.length) % rows.length];
+        this.ensureActiveThemeFocusVisible();
         this.refreshSelectionVisuals();
         this.pushState();
         return;
@@ -517,6 +525,7 @@ export class TitleScene extends Phaser.Scene {
         const curIdx = rows.indexOf(this.speedrunFocusRow);
         const step = ev.shiftKey ? -1 : 1;
         this.speedrunFocusRow = rows[(curIdx + step + rows.length) % rows.length];
+        this.ensureActiveSpeedrunFocusVisible();
         this.refreshSelectionVisuals();
         this.pushState();
         return;
@@ -582,7 +591,7 @@ export class TitleScene extends Phaser.Scene {
       this.pushState();
     });
 
-    // Mouse wheel scrolling for Skill Floors / Grade grids & Tower/Practice topic filter bar
+    // Mouse wheel scrolling for Skill Floors / Grade grids, full-page menu viewports, & Practice topic filter bar
     this.input.on(
       'wheel',
       (
@@ -608,6 +617,18 @@ export class TitleScene extends Phaser.Scene {
             return;
           }
         }
+        if (this.pageScroll && this.pageScroll.maxScrollY > 0) {
+          const vp = this.pageScroll;
+          if (
+            pointer.x >= vp.left - 8 &&
+            pointer.x <= vp.left + vp.width + 26 &&
+            pointer.y >= vp.top - 6 &&
+            pointer.y <= vp.top + vp.height + 6
+          ) {
+            this.setPageScrollY(vp.scrollY + deltaY * 0.65);
+            return;
+          }
+        }
         if (
           this.subScreen === 'practice' &&
           this.topicBarScroll &&
@@ -627,7 +648,7 @@ export class TitleScene extends Phaser.Scene {
       },
     );
 
-    // Touch / pointer drag scrolling for Skill Floors / Grade grids, Practice Topic Filter bar, and scrollbar thumbs
+    // Touch / pointer drag scrolling for Skill Floors / Grade grids, full-page menu viewports, Practice Topic Filter bar, and scrollbar thumbs
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.starting || this.devModeOpen) return;
       this.pointerGesture = {
@@ -673,6 +694,49 @@ export class TitleScene extends Phaser.Scene {
         ) {
           this.activeScrollDrag = {
             kind: 'skill_content',
+            pointerId: pointer.id,
+            startPointerX: pointer.x,
+            startPointerY: pointer.y,
+            lastPointerX: pointer.x,
+            lastPointerY: pointer.y,
+            totalTravel: 0,
+            startScroll: vp.scrollY,
+            moved: false,
+          };
+          return;
+        }
+      }
+      if (this.pageScroll && this.pageScroll.maxScrollY > 0) {
+        const vp = this.pageScroll;
+        if (
+          pointer.x >= vp.trackX - 8 &&
+          pointer.x <= vp.trackX + vp.trackW + 10 &&
+          pointer.y >= vp.trackY - 4 &&
+          pointer.y <= vp.trackY + vp.trackH + 4
+        ) {
+          const ratio = Phaser.Math.Clamp((pointer.y - vp.trackY) / Math.max(1, vp.trackH), 0, 1);
+          this.setPageScrollY(ratio * vp.maxScrollY);
+          this.activeScrollDrag = {
+            kind: 'page_thumb',
+            pointerId: pointer.id,
+            startPointerX: pointer.x,
+            startPointerY: pointer.y,
+            lastPointerX: pointer.x,
+            lastPointerY: pointer.y,
+            totalTravel: TitleScene.SCROLL_TAP_THRESHOLD_PX + 1,
+            startScroll: vp.scrollY,
+            moved: true,
+          };
+          return;
+        }
+        if (
+          pointer.x >= vp.left &&
+          pointer.x <= vp.left + vp.width &&
+          pointer.y >= vp.top &&
+          pointer.y <= vp.top + vp.height
+        ) {
+          this.activeScrollDrag = {
+            kind: 'page_content',
             pointerId: pointer.id,
             startPointerX: pointer.x,
             startPointerY: pointer.y,
@@ -766,6 +830,16 @@ export class TitleScene extends Phaser.Scene {
         const dy = pointer.y - drag.startPointerY;
         const trackRatio = dy / Math.max(1, vp.trackH);
         this.setSkillGridScrollY(drag.startScroll + trackRatio * vp.maxScrollY);
+      } else if (drag.kind === 'page_content' && this.pageScroll) {
+        const dy = pointer.y - drag.startPointerY;
+        if (drag.moved) {
+          this.setPageScrollY(drag.startScroll - dy);
+        }
+      } else if (drag.kind === 'page_thumb' && this.pageScroll) {
+        const vp = this.pageScroll;
+        const dy = pointer.y - drag.startPointerY;
+        const trackRatio = dy / Math.max(1, vp.trackH);
+        this.setPageScrollY(drag.startScroll + trackRatio * vp.maxScrollY);
       } else if (drag.kind === 'topic_content' && this.topicBarScroll) {
         const dx = pointer.x - drag.startPointerX;
         if (drag.moved) {
@@ -861,6 +935,7 @@ export class TitleScene extends Phaser.Scene {
             (this.selectedSpeedrunIdx + delta + SPEEDRUN_OPTIONS.length) % SPEEDRUN_OPTIONS.length;
         }
       }
+      this.ensureActiveSpeedrunFocusVisible();
       this.refreshSelectionVisuals();
       this.pushState();
       return;
@@ -895,6 +970,7 @@ export class TitleScene extends Phaser.Scene {
         this.selectedThemeIdx =
           (this.selectedThemeIdx + delta + THEME_SKINS.length) % THEME_SKINS.length;
       }
+      this.ensureActiveThemeFocusVisible();
       this.refreshSelectionVisuals();
       this.pushState();
       return;
@@ -965,6 +1041,7 @@ export class TitleScene extends Phaser.Scene {
     } else {
       this.selectedModeIdx = (this.selectedModeIdx + delta + TOTAL_TITLE_OPTIONS) % TOTAL_TITLE_OPTIONS;
     }
+    this.ensurePageItemVisible(this.selectedModeIdx);
     this.refreshSelectionVisuals();
     this.pushState();
   }
@@ -1179,6 +1256,11 @@ export class TitleScene extends Phaser.Scene {
       this.skillGridScroll.maskGfx.destroy();
       this.skillGridScroll = undefined;
     }
+    if (this.pageScroll) {
+      this.pageScroll.contentContainer.clearMask(true);
+      this.pageScroll.maskGfx.destroy();
+      this.pageScroll = undefined;
+    }
     if (this.topicBarScroll) {
       this.topicBarScroll.contentContainer.clearMask(true);
       this.topicBarScroll.maskGfx.destroy();
@@ -1258,11 +1340,15 @@ export class TitleScene extends Phaser.Scene {
       g.setScale(gemScale);
     });
 
-    // Top-right HUD pill (Sound only; Records & Stickers are accessible via Treasure Room)
+    // Top-right HUD pills: Sound & Fullscreen
     const topY = isShortLandscape ? 22 : Math.max(24, h * 0.055);
     const pillH = isShortLandscape ? 34 : 38;
-    const muteW = useIconMute ? 44 : 124;
-    const muteX = w - 16 - muteW / 2;
+    const fsW = useIconMute ? 38 : 42;
+    const muteW = useIconMute ? 40 : 124;
+    const topRightGap = useIconMute ? 6 : 10;
+    const rightMargin = isPortrait ? 12 : 16;
+    const fsX = w - rightMargin - fsW / 2;
+    const muteX = fsX - fsW / 2 - topRightGap - muteW / 2;
 
     // Top-left Theme / Skin switcher pill (kept >= 64px inset on narrow screens to clear host Play menu)
     const themeLeftInset = isPortrait || isCompact ? 62 : 18;
@@ -1309,6 +1395,18 @@ export class TitleScene extends Phaser.Scene {
         }),
     );
 
+    // Fullscreen toggle button (top-right corner)
+    createFullscreenButton(this, {
+      x: fsX,
+      y: topY,
+      w: fsW,
+      h: pillH,
+      radius: 14,
+      hitW: Math.min(44, fsW + topRightGap),
+      hitH: 44,
+      container: this.uiRoot,
+    });
+
     this.muteBtnBg = this.add.graphics();
     this.muteBtnRect = { x: muteX, y: topY, w: muteW, h: pillH };
     this.uiRoot.add(this.muteBtnBg);
@@ -1326,7 +1424,7 @@ export class TitleScene extends Phaser.Scene {
     this.uiRoot.add(
       bindMuteButtonWithDebugLongPress(
         this,
-        this.add.zone(muteX, topY, Math.max(muteW, 44), Math.max(pillH, 44)),
+        this.add.zone(muteX, topY, Math.max(muteW, 42), Math.max(pillH, 44)),
         () => this.toggleMute(),
       ),
     );
@@ -1432,7 +1530,7 @@ export class TitleScene extends Phaser.Scene {
     } else if (this.subScreen === 'practice') {
       this.buildPracticePicker(w, h, subtitleY + subTopGap, isPortrait, isCompact);
     } else {
-      this.buildModeCards(w, h, subtitleY + 24, isPortrait, isCompact);
+      this.buildModeCards(w, h, subtitleY + (isShortLandscape ? 14 : 24), isPortrait, isCompact);
     }
 
     // Bottom control hint bar (device-aware)
@@ -1460,7 +1558,7 @@ export class TitleScene extends Phaser.Scene {
                   : '← → ↑ ↓ Pick Grade & Rank  •  SPACE Start Practice  •  1-3 Quick Rank  •  ESC Back'
                 : isCoarse
                   ? 'Tap a Quest Card, 🎨 Theme, Practice Nook, or Treasure Room!'
-                  : '← → ↑ ↓ Choose Mode  •  SPACE Start  •  T Themes  •  G Hero  •  S Sound';
+                  : '← → ↑ ↓ Choose Mode  •  SPACE Start  •  T Themes  •  G Hero  •  S Sound  •  F Fullscreen';
 
     const hintY = isShortLandscape ? h - 13 : h - 18;
     const hintText = this.add
@@ -1482,6 +1580,123 @@ export class TitleScene extends Phaser.Scene {
     }
   }
 
+  private setPageScrollY(nextY: number): void {
+    const vp = this.pageScroll;
+    if (!vp) return;
+    vp.scrollY = Phaser.Math.Clamp(nextY, 0, vp.maxScrollY);
+    vp.contentContainer.y = -vp.scrollY;
+    this.drawPageScrollbar();
+  }
+
+  private drawVerticalScrollbar(vp?: {
+    scrollbarGfx?: Phaser.GameObjects.Graphics;
+    maxScrollY: number;
+    trackX: number;
+    trackY: number;
+    trackW: number;
+    trackH: number;
+    height: number;
+    contentH: number;
+    scrollY: number;
+  }): void {
+    if (!vp || !vp.scrollbarGfx || vp.maxScrollY <= 0) return;
+    const g = vp.scrollbarGfx;
+    g.clear();
+    g.fillStyle(0x3a2416, 0.72);
+    g.fillRoundedRect(vp.trackX, vp.trackY, vp.trackW, vp.trackH, 5);
+    g.lineStyle(1.5, 0x8d5524, 0.9);
+    g.strokeRoundedRect(vp.trackX, vp.trackY, vp.trackW, vp.trackH, 5);
+    const thumbH = Math.max(26, Math.round((vp.height / vp.contentH) * vp.trackH));
+    const ratio = vp.maxScrollY > 0 ? vp.scrollY / vp.maxScrollY : 0;
+    const thumbY = vp.trackY + ratio * (vp.trackH - thumbH);
+    g.fillStyle(0xffca28, 0.98);
+    g.fillRoundedRect(vp.trackX + 1.5, thumbY + 1, vp.trackW - 3, thumbH - 2, 4);
+    g.lineStyle(1.5, 0x5a3114, 0.95);
+    g.strokeRoundedRect(vp.trackX + 1.5, thumbY + 1, vp.trackW - 3, thumbH - 2, 4);
+  }
+
+  private drawPageScrollbar(): void {
+    this.drawVerticalScrollbar(this.pageScroll);
+  }
+
+  private ensurePageItemVisible(idx: number): void {
+    const vp = this.pageScroll;
+    if (!vp || vp.maxScrollY <= 0) return;
+    const rect = vp.itemRects[idx];
+    if (!rect) return;
+    const pad = 8;
+    if (rect.top - pad < vp.scrollY) {
+      this.setPageScrollY(rect.top - pad);
+    } else if (rect.bottom + pad > vp.scrollY + vp.height) {
+      this.setPageScrollY(rect.bottom + pad - vp.height);
+    }
+  }
+
+  private ensureActiveSpeedrunFocusVisible(): void {
+    const rowMap: Record<'mode' | 'grade' | 'difficulty' | 'start', number> = {
+      mode: 0,
+      grade: 1,
+      difficulty: 2,
+      start: 3,
+    };
+    this.ensurePageItemVisible(rowMap[this.speedrunFocusRow] ?? 0);
+  }
+
+  private ensureActiveThemeFocusVisible(): void {
+    if (this.themeFocusRow === 'gender') {
+      this.ensurePageItemVisible(0);
+    } else if (this.themeFocusRow === 'name') {
+      this.ensurePageItemVisible(1);
+    } else {
+      this.ensurePageItemVisible(2 + this.selectedThemeIdx);
+    }
+  }
+
+  private attachPageScrollViewport(opts: {
+    viewLeft: number;
+    topBound: number;
+    gridW: number;
+    viewH: number;
+    contentH: number;
+    contentContainer: Phaser.GameObjects.Container;
+    itemRects: { top: number; bottom: number }[];
+    initialFocusIdx: number;
+  }): void {
+    const { viewLeft, topBound, gridW, viewH, contentH, contentContainer, itemRects, initialFocusIdx } = opts;
+    const maskGfx = this.make.graphics({ x: 0, y: 0 }, false);
+    maskGfx.fillStyle(0xffffff, 1);
+    maskGfx.fillRect(viewLeft - 6, topBound - 4, gridW + 12, viewH + 8);
+    contentContainer.setMask(maskGfx.createGeometryMask());
+
+    const maxScrollY = Math.max(0, contentH - viewH);
+    const trackW = 10;
+    const trackX = viewLeft + gridW + 6;
+    const trackY = topBound + 4;
+    const trackH = Math.max(32, viewH - 8);
+    const scrollbarGfx = this.add.graphics();
+    this.uiRoot.add(scrollbarGfx);
+
+    this.pageScroll = {
+      left: viewLeft,
+      top: topBound,
+      width: gridW,
+      height: viewH,
+      contentH,
+      scrollY: 0,
+      maxScrollY,
+      contentContainer,
+      maskGfx,
+      scrollbarGfx,
+      trackX,
+      trackY,
+      trackW,
+      trackH,
+      itemRects,
+    };
+    this.ensurePageItemVisible(initialFocusIdx);
+    this.drawPageScrollbar();
+  }
+
   private buildModeCards(
     w: number,
     h: number,
@@ -1489,55 +1704,100 @@ export class TitleScene extends Phaser.Scene {
     isPortrait: boolean,
     isCompact: boolean,
   ): void {
-    const bottomBound = isPortrait ? h - 98 : h - 42;
-    const availH = Math.max(190, bottomBound - topBound);
+    const isShortLandscape = !isPortrait && h < 500;
+    const bottomBound = isPortrait ? h - 98 : isShortLandscape ? h - 30 : h - 42;
+    const viewH = Math.max(96, bottomBound - topBound);
+    const padTop = 6;
+    const padBottom = 8;
+
+    const contentContainer = this.add.container(0, 0);
+    this.uiRoot.add(contentContainer);
 
     if (isPortrait) {
-      const cardW = Math.min(344, w - 34);
+      const rawW = Math.min(344, w - 28);
       const bannerH = 52;
       const gapY = h < 720 ? 10 : 12;
-      const cardH = Math.min(112, Math.floor((availH - bannerH * 2 - gapY * 4) / 3));
-      const totalStackH = cardH * 3 + bannerH * 2 + gapY * 4;
-      const startY = topBound + (availH - totalStackH) / 2 + cardH / 2;
+      const fitCardH = Math.floor((viewH - padTop - padBottom - bannerH * 2 - gapY * 4) / 3);
+      const minCardH = 88;
+      const cardH = fitCardH >= minCardH ? Math.min(112, fitCardH) : minCardH;
+      const contentH = padTop + cardH * 3 + bannerH * 2 + gapY * 4 + padBottom;
+      const needsScroll = contentH > viewH + 2;
+      const scrollGutter = needsScroll ? 18 : 0;
+      const cardW = rawW - scrollGutter;
+      const viewLeft = w / 2 - rawW / 2;
+      const centerX = viewLeft + cardW / 2;
+      const clipBounds = needsScroll ? { top: topBound, bottom: topBound + viewH } : undefined;
+      const startY =
+        topBound + (needsScroll ? padTop : Math.max(padTop, (viewH - contentH) / 2 + padTop)) + cardH / 2;
+
+      const itemRects: { top: number; bottom: number }[] = [];
 
       MODE_CARDS.forEach((def, idx) => {
         const cy = startY + idx * (cardH + gapY);
-        const container = this.createModeCard(def, idx, w / 2, cy, cardW, cardH, true);
+        const container = this.createModeCard(def, idx, centerX, cy, cardW, cardH, true, clipBounds);
         this.modeContainers.push(container);
-        this.uiRoot.add(container);
+        contentContainer.add(container);
+        itemRects.push({ top: cy - cardH / 2 - topBound, bottom: cy + cardH / 2 - topBound });
       });
 
       const practiceY = startY + 2 * (cardH + gapY) + cardH / 2 + gapY + bannerH / 2;
-      this.practiceBtnContainer = this.createPracticeNookButton(w / 2, practiceY, cardW, bannerH, true);
-      this.uiRoot.add(this.practiceBtnContainer);
+      this.practiceBtnContainer = this.createPracticeNookButton(centerX, practiceY, cardW, bannerH, true, clipBounds);
+      contentContainer.add(this.practiceBtnContainer);
+      itemRects.push({ top: practiceY - bannerH / 2 - topBound, bottom: practiceY + bannerH / 2 - topBound });
 
       const treasureY = practiceY + bannerH + gapY;
-      this.treasureBtnContainer = this.createTreasureRoomButton(w / 2, treasureY, cardW, bannerH, true);
-      this.uiRoot.add(this.treasureBtnContainer);
+      this.treasureBtnContainer = this.createTreasureRoomButton(centerX, treasureY, cardW, bannerH, true, clipBounds);
+      contentContainer.add(this.treasureBtnContainer);
+      itemRects.push({ top: treasureY - bannerH / 2 - topBound, bottom: treasureY + bannerH / 2 - topBound });
+
+      if (needsScroll) {
+        this.attachPageScrollViewport({
+          viewLeft,
+          topBound,
+          gridW: cardW,
+          viewH,
+          contentH,
+          contentContainer,
+          itemRects,
+          initialFocusIdx: this.selectedModeIdx,
+        });
+      }
     } else {
-      const gap = isCompact ? 16 : 24;
-      const rowGap = isCompact ? 16 : 22;
+      const gap = isCompact ? 14 : 24;
+      const rowGap = isCompact ? 14 : 22;
       const narrowLandscape = w < 960;
-      const leftMargin = narrowLandscape ? 126 : 110;
-      const rightMargin = narrowLandscape ? 20 : 110;
-      const usableW = Math.min(856, w - leftMargin - rightMargin);
-      const centerX = narrowLandscape ? leftMargin + usableW / 2 : w / 2;
-      const cardW = Math.floor((usableW - gap * 2) / 3);
+      const leftMargin = narrowLandscape ? 120 : 110;
+      const rightMargin = narrowLandscape ? 16 : 110;
+      const rawUsableW = Math.min(856, Math.max(320, w - leftMargin - rightMargin));
+      const baseCenterX = narrowLandscape ? leftMargin + rawUsableW / 2 : w / 2;
       const bottomRowH = isCompact ? 48 : 58;
-      const cardH = Math.min(188, Math.max(118, availH - bottomRowH - rowGap - 14));
-      const totalH = cardH + rowGap + bottomRowH;
-      const cy = topBound + (availH - totalH) / 2 + cardH / 2;
+      const minCardH = isShortLandscape ? 118 : 132;
+      const fitCardH = Math.floor(viewH - padTop - padBottom - rowGap - bottomRowH);
+      const cardH = fitCardH >= minCardH ? Math.min(188, fitCardH) : minCardH;
+      const contentH = padTop + cardH + rowGap + bottomRowH + padBottom;
+      const needsScroll = contentH > viewH + 2;
+      const scrollGutter = needsScroll ? 18 : 0;
+      const usableW = rawUsableW - scrollGutter;
+      const viewLeft = baseCenterX - rawUsableW / 2;
+      const centerX = viewLeft + usableW / 2;
+      const cardW = Math.floor((usableW - gap * 2) / 3);
+      const clipBounds = needsScroll ? { top: topBound, bottom: topBound + viewH } : undefined;
+      const cy =
+        topBound + (needsScroll ? padTop : Math.max(padTop, (viewH - contentH) / 2 + padTop)) + cardH / 2;
       const startX = centerX - (cardW + gap);
+
+      const itemRects: { top: number; bottom: number }[] = [];
 
       MODE_CARDS.forEach((def, idx) => {
         const cx = startX + idx * (cardW + gap);
-        const container = this.createModeCard(def, idx, cx, cy, cardW, cardH, false);
+        const container = this.createModeCard(def, idx, cx, cy, cardW, cardH, false, clipBounds);
         this.modeContainers.push(container);
-        this.uiRoot.add(container);
+        contentContainer.add(container);
+        itemRects.push({ top: cy - cardH / 2 - topBound, bottom: cy + cardH / 2 - topBound });
       });
 
       // Side-by-side bottom row: Gargoyle's Practice Nook (left) + Treasure Room & Shop (right)
-      const bottomGap = isCompact ? 16 : 22;
+      const bottomGap = isCompact ? 14 : 22;
       const bottomBtnW = Math.floor((usableW - bottomGap) / 2);
       const bottomY = cy + cardH / 2 + rowGap + bottomRowH / 2;
 
@@ -1547,8 +1807,10 @@ export class TitleScene extends Phaser.Scene {
         bottomBtnW,
         bottomRowH,
         false,
+        clipBounds,
       );
-      this.uiRoot.add(this.practiceBtnContainer);
+      contentContainer.add(this.practiceBtnContainer);
+      itemRects.push({ top: bottomY - bottomRowH / 2 - topBound, bottom: bottomY + bottomRowH / 2 - topBound });
 
       this.treasureBtnContainer = this.createTreasureRoomButton(
         centerX + bottomBtnW / 2 + bottomGap / 2,
@@ -1556,8 +1818,23 @@ export class TitleScene extends Phaser.Scene {
         bottomBtnW,
         bottomRowH,
         false,
+        clipBounds,
       );
-      this.uiRoot.add(this.treasureBtnContainer);
+      contentContainer.add(this.treasureBtnContainer);
+      itemRects.push({ top: bottomY - bottomRowH / 2 - topBound, bottom: bottomY + bottomRowH / 2 - topBound });
+
+      if (needsScroll) {
+        this.attachPageScrollViewport({
+          viewLeft,
+          topBound,
+          gridW: usableW,
+          viewH,
+          contentH,
+          contentContainer,
+          itemRects,
+          initialFocusIdx: this.selectedModeIdx,
+        });
+      }
     }
   }
 
@@ -1567,6 +1844,7 @@ export class TitleScene extends Phaser.Scene {
     btnW: number,
     btnH: number,
     isPortrait: boolean,
+    clipBounds?: { top: number; bottom: number },
   ): Phaser.GameObjects.Container {
     const c = this.add.container(cx, cy);
 
@@ -1626,13 +1904,16 @@ export class TitleScene extends Phaser.Scene {
         .zone(0, 0, Math.max(btnW, 44), Math.max(btnH, 44))
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
+          if (this.activeScrollDrag?.moved) return;
           if (this.selectedModeIdx !== PRACTICE_NOOK_IDX) {
             this.selectedModeIdx = PRACTICE_NOOK_IDX;
             this.refreshSelectionVisuals();
             this.pushState();
           }
         })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           this.selectedModeIdx = PRACTICE_NOOK_IDX;
           this.refreshSelectionVisuals();
           this.confirmSelection();
@@ -1648,6 +1929,7 @@ export class TitleScene extends Phaser.Scene {
     btnW: number,
     btnH: number,
     isPortrait: boolean,
+    clipBounds?: { top: number; bottom: number },
   ): Phaser.GameObjects.Container {
     const save = getSave();
     const c = this.add.container(cx, cy);
@@ -1713,13 +1995,16 @@ export class TitleScene extends Phaser.Scene {
         .zone(0, 0, Math.max(btnW, 44), Math.max(btnH, 44))
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
+          if (this.activeScrollDrag?.moved) return;
           if (this.selectedModeIdx !== TREASURE_ROOM_IDX) {
             this.selectedModeIdx = TREASURE_ROOM_IDX;
             this.refreshSelectionVisuals();
             this.pushState();
           }
         })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           this.selectedModeIdx = TREASURE_ROOM_IDX;
           this.refreshSelectionVisuals();
           this.confirmSelection();
@@ -1737,6 +2022,7 @@ export class TitleScene extends Phaser.Scene {
     cardW: number,
     cardH: number,
     compactRow: boolean,
+    clipBounds?: { top: number; bottom: number },
   ): Phaser.GameObjects.Container {
     const c = this.add.container(cx, cy);
 
@@ -1820,13 +2106,16 @@ export class TitleScene extends Phaser.Scene {
         .zone(0, 0, cardW, cardH)
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
+          if (this.activeScrollDrag?.moved) return;
           if (this.selectedModeIdx !== idx) {
             this.selectedModeIdx = idx;
             this.refreshSelectionVisuals();
             this.pushState();
           }
         })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           this.selectedModeIdx = idx;
           this.refreshSelectionVisuals();
           this.confirmSelection();
@@ -1863,6 +2152,8 @@ export class TitleScene extends Phaser.Scene {
     isPortrait: boolean,
     accentBorder = 0x4dd0e1,
     onSelect?: (idx: number) => void,
+    parentContainer: Phaser.GameObjects.Container = this.uiRoot,
+    clipBounds?: { top: number; bottom: number },
   ): void {
     const stripBg = this.add.graphics();
     this.practiceTierStripBg = stripBg;
@@ -1876,7 +2167,7 @@ export class TitleScene extends Phaser.Scene {
     stripBg.fillRoundedRect(centerX - stripW / 2, centerY - stripH / 2, stripW, stripH, 16);
     stripBg.lineStyle(2.5, accentBorder, 0.9);
     stripBg.strokeRoundedRect(centerX - stripW / 2, centerY - stripH / 2, stripW, stripH, 16);
-    this.uiRoot.add(stripBg);
+    parentContainer.add(stripBg);
 
     const compactTwoRow = isPortrait && stripH >= 56;
     const compactHeight = !isPortrait && stripH < 44;
@@ -1885,7 +2176,7 @@ export class TitleScene extends Phaser.Scene {
     const labelReserve = compactHeight ? 132 : 142;
 
     if (compactTwoRow || !isPortrait) {
-      this.uiRoot.add(
+      parentContainer.add(
         this.add
           .text(
             compactTwoRow ? centerX : centerX - stripW / 2 + 14,
@@ -1941,7 +2232,9 @@ export class TitleScene extends Phaser.Scene {
         this.add
           .zone(0, 0, Math.max(pillW, 44), Math.max(pillH, 44))
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => {
+          .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+            if (this.shouldSuppressScrollTap(pointer)) return;
+            if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
             gameAudio.playMove();
             this.selectedDifficultyIdx = idx;
             onSelect?.(idx);
@@ -1951,7 +2244,7 @@ export class TitleScene extends Phaser.Scene {
       );
 
       this.difficultyContainers.push(c);
-      this.uiRoot.add(c);
+      parentContainer.add(c);
     });
   }
 
@@ -2221,23 +2514,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private drawSkillGridScrollbar(): void {
-    const vp = this.skillGridScroll;
-    if (!vp || !vp.scrollbarGfx || vp.maxScrollY <= 0) return;
-    const g = vp.scrollbarGfx;
-    g.clear();
-    // Warm storybook scrollbar track
-    g.fillStyle(0x3a2416, 0.72);
-    g.fillRoundedRect(vp.trackX, vp.trackY, vp.trackW, vp.trackH, 5);
-    g.lineStyle(1.5, 0x8d5524, 0.9);
-    g.strokeRoundedRect(vp.trackX, vp.trackY, vp.trackW, vp.trackH, 5);
-    // Golden draggable thumb
-    const thumbH = Math.max(26, Math.round((vp.height / vp.contentH) * vp.trackH));
-    const ratio = vp.maxScrollY > 0 ? vp.scrollY / vp.maxScrollY : 0;
-    const thumbY = vp.trackY + ratio * (vp.trackH - thumbH);
-    g.fillStyle(0xffca28, 0.98);
-    g.fillRoundedRect(vp.trackX + 1.5, thumbY + 1, vp.trackW - 3, thumbH - 2, 4);
-    g.lineStyle(1.5, 0x5a3114, 0.95);
-    g.strokeRoundedRect(vp.trackX + 1.5, thumbY + 1, vp.trackW - 3, thumbH - 2, 4);
+    this.drawVerticalScrollbar(this.skillGridScroll);
   }
 
   private ensureSkillCardVisible(idx: number): void {
@@ -2496,19 +2773,20 @@ export class TitleScene extends Phaser.Scene {
   ): void {
     const isPractice = mode === 'practice';
     const isShortLandscape = !isPortrait && h < 500;
-    const bottomBound = isShortLandscape ? h - 28 : h - 40;
-    const actionH = isShortLandscape ? 36 : 42;
-    const tierRowH = isPortrait ? 58 : isShortLandscape ? 38 : 48;
-    const topicStripH = isPractice ? (isPortrait ? 50 : isShortLandscape ? 42 : 48) : 0;
-    const actionGap = isShortLandscape ? 6 : 9;
-    const rowGap = isShortLandscape ? 6 : 9;
+    const isUltraShort = isShortLandscape && h < 360;
+    const bottomBound = isShortLandscape ? h - 26 : h - 40;
+    const actionH = isUltraShort ? 34 : isShortLandscape ? 36 : 42;
+    const tierRowH = isPortrait ? 58 : isUltraShort ? 34 : isShortLandscape ? 38 : 48;
+    const topicStripH = isPractice ? (isPortrait ? 50 : isUltraShort ? 38 : isShortLandscape ? 42 : 48) : 0;
+    const actionGap = isUltraShort ? 5 : isShortLandscape ? 6 : 9;
+    const rowGap = isUltraShort ? 5 : isShortLandscape ? 6 : 9;
     const actionY = bottomBound - actionH / 2;
     const tierY = actionY - actionH / 2 - actionGap - tierRowH / 2;
     const topicY = tierY - tierRowH / 2 - rowGap - topicStripH / 2;
     const cardsBottom = isPractice
       ? topicY - topicStripH / 2 - rowGap
       : tierY - tierRowH / 2 - rowGap;
-    const cardsAvailH = Math.max(82, cardsBottom - topBound);
+    const cardsAvailH = Math.max(66, cardsBottom - topBound);
 
     const { centerX, usableW: rawGridW } = this.getSetupHorizontalBounds(
       w,
@@ -2640,6 +2918,8 @@ export class TitleScene extends Phaser.Scene {
     actionH: number,
     isPortrait: boolean,
     mode: 'tower' | 'skill' | 'practice' | 'speedrun',
+    parentContainer: Phaser.GameObjects.Container = this.uiRoot,
+    clipBounds?: { top: number; bottom: number },
   ): void {
     const compactBtn = !isPortrait && actionH < 42;
     const startW = isPortrait ? 210 : compactBtn ? 256 : 272;
@@ -2653,9 +2933,9 @@ export class TitleScene extends Phaser.Scene {
     backBg.fillRoundedRect(backX - backW / 2, actionY - actionH / 2, backW, actionH, 14);
     backBg.lineStyle(2.5, 0xffd54f, 1);
     backBg.strokeRoundedRect(backX - backW / 2, actionY - actionH / 2, backW, actionH, 14);
-    this.uiRoot.add(backBg);
+    parentContainer.add(backBg);
 
-    this.uiRoot.add(
+    parentContainer.add(
       this.add
         .text(backX, actionY, isPortrait ? '← Back' : '← Back (ESC)', {
           fontFamily: '"Varela Round", sans-serif',
@@ -2664,11 +2944,13 @@ export class TitleScene extends Phaser.Scene {
         })
         .setOrigin(0.5),
     );
-    this.uiRoot.add(
+    parentContainer.add(
       this.add
         .zone(backX, actionY, Math.max(backW, 44), Math.max(actionH, 44))
         .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           gameAudio.playMove();
           this.subScreen = 'main';
           this.rebuildUI();
@@ -2748,6 +3030,7 @@ export class TitleScene extends Phaser.Scene {
         .zone(0, 0, Math.max(startW, 44), Math.max(actionH, 44))
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
+          if (this.activeScrollDrag?.moved) return;
           const isFocused =
             mode === 'speedrun'
               ? this.speedrunFocusRow === 'start'
@@ -2765,7 +3048,9 @@ export class TitleScene extends Phaser.Scene {
             startC.setScale(1);
           }
         })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           if (mode === 'speedrun') {
             this.speedrunFocusRow = 'start';
           } else {
@@ -2775,19 +3060,25 @@ export class TitleScene extends Phaser.Scene {
         }),
     );
     this.practiceStartBtn = startC;
-    this.uiRoot.add(startC);
+    parentContainer.add(startC);
   }
 
-  private addBackButton(centerX: number, backY: number, backH = 38): void {
+  private addBackButton(
+    centerX: number,
+    backY: number,
+    backH = 38,
+    parentContainer: Phaser.GameObjects.Container = this.uiRoot,
+    clipBounds?: { top: number; bottom: number },
+  ): void {
     const backW = 156;
     const backBg = this.add.graphics();
     backBg.fillStyle(0x6d4c41, 0.95);
     backBg.fillRoundedRect(centerX - backW / 2, backY - backH / 2, backW, backH, 14);
     backBg.lineStyle(2.5, 0xffd54f, 1);
     backBg.strokeRoundedRect(centerX - backW / 2, backY - backH / 2, backW, backH, 14);
-    this.uiRoot.add(backBg);
+    parentContainer.add(backBg);
 
-    this.uiRoot.add(
+    parentContainer.add(
       this.add
         .text(centerX, backY, '← Back (ESC)', {
           fontFamily: '"Varela Round", sans-serif',
@@ -2796,11 +3087,13 @@ export class TitleScene extends Phaser.Scene {
         })
         .setOrigin(0.5),
     );
-    this.uiRoot.add(
+    parentContainer.add(
       this.add
         .zone(centerX, backY, Math.max(backW, 44), Math.max(backH, 44))
         .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           gameAudio.playMove();
           this.subScreen = 'main';
           this.rebuildUI();
@@ -3208,51 +3501,77 @@ export class TitleScene extends Phaser.Scene {
     isCompact: boolean,
   ): void {
     const isShortLandscape = !isPortrait && h < 500;
-    const { centerX, usableW } = this.getSetupHorizontalBounds(
+    const { centerX: baseCenterX, usableW: rawUsableW } = this.getSetupHorizontalBounds(
       w,
       h,
       isPortrait,
       isPortrait ? 354 : 760,
     );
-    const stripW = usableW;
-    const bottomBound = isShortLandscape ? h - 30 : h - 42;
+    const bottomBound = isShortLandscape ? h - 28 : h - 42;
+    const viewH = Math.max(96, bottomBound - topBound);
+    const padTop = 6;
+    const padBottom = 8;
+
     const actionH = isShortLandscape ? 38 : 44;
-    const gradeH = isPortrait ? 74 : isShortLandscape ? 36 : 46;
-    const diffH = isPortrait ? 44 : isShortLandscape ? 36 : 46;
+    const gradeH = isPortrait ? 74 : isShortLandscape ? 38 : 46;
+    const diffH = isPortrait ? 44 : isShortLandscape ? 38 : 46;
     const actionGap = isShortLandscape ? 8 : 12;
     const stripGap = isShortLandscape ? 6 : 8;
     const cardsGapBottom = isShortLandscape ? 8 : 12;
+    const nonCardsH = padTop + cardsGapBottom + gradeH + stripGap + diffH + actionGap + actionH + padBottom;
 
-    const actionY = bottomBound - actionH / 2;
-    const diffY = actionY - actionH / 2 - actionGap - diffH / 2;
-    const gradeY = diffY - diffH / 2 - stripGap - gradeH / 2;
-    const cardsBottom = gradeY - gradeH / 2 - cardsGapBottom;
-    const availH = Math.max(82, cardsBottom - topBound);
+    const portraitGap = 12;
+    const minCardH = isPortrait ? 96 : 110;
+    const fitCardH = isPortrait
+      ? Math.floor((viewH - nonCardsH - portraitGap) / 2)
+      : Math.floor(viewH - nonCardsH);
+    const cardH = isPortrait
+      ? fitCardH >= minCardH
+        ? Math.min(110, fitCardH)
+        : minCardH
+      : fitCardH >= minCardH
+        ? Math.min(176, fitCardH)
+        : minCardH;
+    const cardsBlockH = isPortrait ? cardH * 2 + portraitGap : cardH;
+    const contentH = cardsBlockH + nonCardsH;
+    const needsScroll = contentH > viewH + 2;
+    const scrollGutter = needsScroll ? 18 : 0;
+    const usableW = rawUsableW - scrollGutter;
+    const viewLeft = baseCenterX - rawUsableW / 2;
+    const centerX = viewLeft + usableW / 2;
+    const stripW = usableW;
+    const clipBounds = needsScroll ? { top: topBound, bottom: topBound + viewH } : undefined;
+
+    const contentContainer = this.add.container(0, 0);
+    this.uiRoot.add(contentContainer);
+
+    const blockTop =
+      topBound + (needsScroll ? padTop : Math.max(padTop, (viewH - contentH) / 2 + padTop));
+    const cardsTop = blockTop;
+    const gradeY = cardsTop + cardsBlockH + cardsGapBottom + gradeH / 2;
+    const diffY = gradeY + gradeH / 2 + stripGap + diffH / 2;
+    const actionY = diffY + diffH / 2 + actionGap + actionH / 2;
 
     if (isPortrait) {
-      const cardW = Math.min(340, w - 32);
-      const gap = 14;
-      const cardH = Math.min(110, Math.floor((availH - gap) / 2));
-      const totalH = cardH * 2 + gap;
-      const startY = topBound + (availH - totalH) / 2 + cardH / 2;
+      const cardW = Math.min(340, usableW);
+      const startY = cardsTop + cardH / 2;
 
       SPEEDRUN_OPTIONS.forEach((opt, idx) => {
-        const cy = startY + idx * (cardH + gap);
-        const c = this.createSpeedrunOptionCard(opt, idx, centerX, cy, cardW, cardH, true);
+        const cy = startY + idx * (cardH + portraitGap);
+        const c = this.createSpeedrunOptionCard(opt, idx, centerX, cy, cardW, cardH, true, clipBounds);
         this.speedrunContainers.push(c);
-        this.uiRoot.add(c);
+        contentContainer.add(c);
       });
     } else {
-      const gap = isShortLandscape ? 16 : isCompact ? 20 : 28;
+      const gap = isShortLandscape ? 14 : isCompact ? 20 : 28;
       const cardW = Math.min(340, Math.floor((Math.min(740, usableW) - gap) / 2));
-      const cardH = Math.min(176, Math.max(76, availH - 4));
-      const cy = topBound + availH / 2;
+      const cy = cardsTop + cardH / 2;
 
       SPEEDRUN_OPTIONS.forEach((opt, idx) => {
         const cx = centerX + (idx === 0 ? -cardW / 2 - gap / 2 : cardW / 2 + gap / 2);
-        const c = this.createSpeedrunOptionCard(opt, idx, cx, cy, cardW, cardH, false);
+        const c = this.createSpeedrunOptionCard(opt, idx, cx, cy, cardW, cardH, false, clipBounds);
         this.speedrunContainers.push(c);
-        this.uiRoot.add(c);
+        contentContainer.add(c);
       });
     }
 
@@ -3269,11 +3588,11 @@ export class TitleScene extends Phaser.Scene {
     gBg.fillRoundedRect(centerX - stripW / 2, gradeY - gradeH / 2, stripW, gradeH, 14);
     gBg.lineStyle(2.5, 0xce93d8, 0.9);
     gBg.strokeRoundedRect(centerX - stripW / 2, gradeY - gradeH / 2, stripW, gradeH, 14);
-    this.uiRoot.add(gBg);
+    contentContainer.add(gBg);
 
     const gLabelReserve = isShortLandscape ? 104 : 114;
     if (!isPortrait) {
-      this.uiRoot.add(
+      contentContainer.add(
         this.add
           .text(centerX - stripW / 2 + 12, gradeY, 'Grade Level:', {
             fontFamily: '"Lilita One", sans-serif',
@@ -3334,24 +3653,63 @@ export class TitleScene extends Phaser.Scene {
         this.add
           .zone(0, 0, pillHitW, pillHitH)
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => {
+          .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+            if (this.shouldSuppressScrollTap(pointer)) return;
+            if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
             gameAudio.playMove();
             this.selectedSkillIdx = idx;
             this.speedrunFocusRow = 'grade';
+            this.ensureActiveSpeedrunFocusVisible();
             this.refreshSelectionVisuals();
             this.pushState();
           }),
       );
       this.speedrunGradeContainers.push(gc);
-      this.uiRoot.add(gc);
+      contentContainer.add(gc);
     });
 
     // Difficulty Rank strip (Squire / Knight / Champion)
-    this.buildDifficultyRankStrip(centerX, diffY, stripW, diffH, isPortrait, 0xce93d8, () => {
-      this.speedrunFocusRow = 'difficulty';
-    });
+    this.buildDifficultyRankStrip(
+      centerX,
+      diffY,
+      stripW,
+      diffH,
+      isPortrait,
+      0xce93d8,
+      () => {
+        this.speedrunFocusRow = 'difficulty';
+        this.ensureActiveSpeedrunFocusVisible();
+      },
+      contentContainer,
+      clipBounds,
+    );
 
-    this.buildPickerActionRow(centerX, actionY, actionH, isPortrait, 'speedrun');
+    this.buildPickerActionRow(centerX, actionY, actionH, isPortrait, 'speedrun', contentContainer, clipBounds);
+
+    if (needsScroll) {
+      const itemRects = [
+        { top: cardsTop - topBound, bottom: cardsTop + cardsBlockH - topBound },
+        { top: gradeY - gradeH / 2 - topBound, bottom: gradeY + gradeH / 2 - topBound },
+        { top: diffY - diffH / 2 - topBound, bottom: diffY + diffH / 2 - topBound },
+        { top: actionY - actionH / 2 - topBound, bottom: actionY + actionH / 2 - topBound },
+      ];
+      const rowMap: Record<'mode' | 'grade' | 'difficulty' | 'start', number> = {
+        mode: 0,
+        grade: 1,
+        difficulty: 2,
+        start: 3,
+      };
+      this.attachPageScrollViewport({
+        viewLeft,
+        topBound,
+        gridW: usableW,
+        viewH,
+        contentH,
+        contentContainer,
+        itemRects,
+        initialFocusIdx: rowMap[this.speedrunFocusRow] ?? 0,
+      });
+    }
   }
 
   private createSpeedrunOptionCard(
@@ -3362,6 +3720,7 @@ export class TitleScene extends Phaser.Scene {
     cardW: number,
     cardH: number,
     isPortrait: boolean,
+    clipBounds?: { top: number; bottom: number },
   ): Phaser.GameObjects.Container {
     const c = this.add.container(cx, cy);
 
@@ -3448,6 +3807,7 @@ export class TitleScene extends Phaser.Scene {
         .zone(0, 0, Math.max(cardW, 44), Math.max(cardH, 44))
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
+          if (this.activeScrollDrag?.moved) return;
           if (this.selectedSpeedrunIdx !== idx) {
             c.setScale(1.0);
           }
@@ -3457,10 +3817,13 @@ export class TitleScene extends Phaser.Scene {
             c.setScale(0.97);
           }
         })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           gameAudio.playMove();
           this.selectedSpeedrunIdx = idx;
           this.speedrunFocusRow = 'mode';
+          this.ensureActiveSpeedrunFocusVisible();
           this.refreshSelectionVisuals();
           this.pushState();
         }),
@@ -3479,12 +3842,47 @@ export class TitleScene extends Phaser.Scene {
     const isShortLandscape = !isPortrait && h < 500;
     const activeId = getActiveTheme();
     const activeGender = getHeroGender();
-    const usableW = isPortrait ? Math.min(358, w - 24) : Math.min(820, w - 140);
-    const centerX = isPortrait ? w / 2 : Math.max(w / 2, 130 + usableW / 2);
+    const rawUsableW = isPortrait ? Math.min(358, w - 24) : Math.min(820, w - 140);
+    const baseCenterX = isPortrait ? w / 2 : Math.max(w / 2, 130 + rawUsableW / 2);
+
+    const bottomBound = isPortrait ? Math.min(h - 32, Math.floor(h * 0.91)) : isShortLandscape ? h - 28 : h - 38;
+    const viewH = Math.max(96, bottomBound - topBound);
+    const padTop = 6;
+    const padBottom = 8;
+
+    const toggleBarH = isPortrait ? 38 : isShortLandscape ? 32 : 40;
+    const nameBarH = isPortrait ? 36 : isShortLandscape ? 32 : 38;
+    const nameBarGap = isPortrait ? 6 : isShortLandscape ? 5 : 8;
+    const cardsGapTop = isPortrait ? 10 : isShortLandscape ? 8 : 12;
+    const backGap = isPortrait ? 10 : isShortLandscape ? 8 : 12;
+    const backH = isShortLandscape ? 34 : 38;
+
+    const cols = isPortrait ? 2 : 3;
+    const rows = Math.ceil(THEME_SKINS.length / cols);
+    const gapX = isPortrait ? 12 : isCompact ? 15 : 20;
+    const gapY = isPortrait ? 12 : isShortLandscape ? 8 : isCompact ? 12 : 18;
+    const nonCardsH =
+      padTop + toggleBarH + nameBarGap + nameBarH + cardsGapTop + gapY * (rows - 1) + backGap + backH + padBottom;
+    const maxCardH = isPortrait ? 124 : isShortLandscape ? 94 : 138;
+    const minCardH = isPortrait ? 96 : 82;
+    const fitCardH = Math.floor((viewH - nonCardsH) / rows);
+    const cardH = fitCardH >= minCardH ? Math.min(maxCardH, fitCardH) : minCardH;
+    const contentH = nonCardsH + cardH * rows;
+    const needsScroll = contentH > viewH + 2;
+    const scrollGutter = needsScroll ? 18 : 0;
+    const usableW = rawUsableW - scrollGutter;
+    const viewLeft = baseCenterX - rawUsableW / 2;
+    const centerX = viewLeft + usableW / 2;
+    const clipBounds = needsScroll ? { top: topBound, bottom: topBound + viewH } : undefined;
+
+    const contentContainer = this.add.container(0, 0);
+    this.uiRoot.add(contentContainer);
+
+    const blockTop =
+      topBound + (needsScroll ? padTop : Math.max(padTop, (viewH - contentH) / 2 + padTop));
 
     // Hero Style (Boy / Girl) toggle bar right above the Hero Name bar & 6 theme cards
-    const toggleBarH = isPortrait ? 38 : isShortLandscape ? 32 : 40;
-    const toggleBarY = topBound + toggleBarH / 2;
+    const toggleBarY = blockTop + toggleBarH / 2;
     const toggleBarW = Math.min(usableW, isPortrait ? 358 : 500);
 
     const toggleBg = this.add.graphics();
@@ -3495,10 +3893,10 @@ export class TitleScene extends Phaser.Scene {
       w: toggleBarW,
       h: toggleBarH,
     };
-    this.uiRoot.add(toggleBg);
+    contentContainer.add(toggleBg);
 
     const labelW = isPortrait ? 82 : 104;
-    this.uiRoot.add(
+    contentContainer.add(
       this.add
         .text(
           centerX - toggleBarW / 2 + (isPortrait ? 12 : 16),
@@ -3562,11 +3960,14 @@ export class TitleScene extends Phaser.Scene {
           .zone(0, 0, Math.max(pillW, 44), Math.max(pillH, 44))
           .setInteractive({ useHandCursor: true })
           .on('pointerover', () => {
+            if (this.activeScrollDrag?.moved) return;
             this.themeFocusRow = 'gender';
             this.selectedGenderIdx = idx;
             this.refreshSelectionVisuals();
           })
-          .on('pointerdown', () => {
+          .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+            if (this.shouldSuppressScrollTap(pointer)) return;
+            if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
             this.themeFocusRow = 'gender';
             this.selectedGenderIdx = idx;
             if (getHeroGender() !== opt.id) {
@@ -3579,12 +3980,10 @@ export class TitleScene extends Phaser.Scene {
       );
 
       this.themeGenderContainers.push(gc);
-      this.uiRoot.add(gc);
+      contentContainer.add(gc);
     });
 
     // Hero Name ("Playing As") selector strip right below Hero Style
-    const nameBarH = isPortrait ? 36 : isShortLandscape ? 32 : 38;
-    const nameBarGap = isPortrait ? 6 : isShortLandscape ? 5 : 8;
     const nameBarY = toggleBarY + toggleBarH / 2 + nameBarGap + nameBarH / 2;
 
     const nameStripBg = this.add.graphics();
@@ -3595,9 +3994,9 @@ export class TitleScene extends Phaser.Scene {
       w: toggleBarW,
       h: nameBarH,
     };
-    this.uiRoot.add(nameStripBg);
+    contentContainer.add(nameStripBg);
 
-    this.uiRoot.add(
+    contentContainer.add(
       this.add
         .text(
           centerX - toggleBarW / 2 + (isPortrait ? 12 : 16),
@@ -3641,10 +4040,13 @@ export class TitleScene extends Phaser.Scene {
           .zone(0, 0, Math.max(arrowBtnW, 44), Math.max(nameCtrlH, 40))
           .setInteractive({ useHandCursor: true })
           .on('pointerover', () => {
+            if (this.activeScrollDrag?.moved) return;
             this.themeFocusRow = 'name';
             this.refreshSelectionVisuals();
           })
-          .on('pointerdown', () => {
+          .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+            if (this.shouldSuppressScrollTap(pointer)) return;
+            if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
             this.themeFocusRow = 'name';
             cycleKnightTitle(delta);
             gameAudio.playGem();
@@ -3652,7 +4054,7 @@ export class TitleScene extends Phaser.Scene {
             this.pushState();
           }),
       );
-      this.uiRoot.add(ac);
+      contentContainer.add(ac);
     };
 
     makeNameArrow(prevNameX, '◀', -1);
@@ -3691,10 +4093,13 @@ export class TitleScene extends Phaser.Scene {
         .zone(0, 0, Math.max(namePillW, 44), Math.max(nameCtrlH, 40))
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
+          if (this.activeScrollDrag?.moved) return;
           this.themeFocusRow = 'name';
           this.refreshSelectionVisuals();
         })
-        .on('pointerdown', () => {
+        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+          if (this.shouldSuppressScrollTap(pointer)) return;
+          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
           this.themeFocusRow = 'name';
           cycleKnightTitle(1);
           gameAudio.playGem();
@@ -3705,25 +4110,12 @@ export class TitleScene extends Phaser.Scene {
 
     this.themeNamePill = namePillC;
     this.themeNameLabel = nLbl;
-    this.uiRoot.add(namePillC);
+    contentContainer.add(namePillC);
 
-    const backH = isShortLandscape ? 32 : 38;
-    const backY = isShortLandscape ? h - 42 : h - 56;
-    const cardsTopBound = nameBarY + nameBarH / 2 + (isPortrait ? 10 : isShortLandscape ? 6 : 12);
-    const bottomBound = isPortrait
-      ? Math.min(backY - backH / 2 - 10, Math.floor(h * 0.815))
-      : backY - backH / 2 - (isShortLandscape ? 6 : 12);
-    const availH = Math.max(120, bottomBound - cardsTopBound);
-
-    const cols = isPortrait ? 2 : 3;
-    const rows = Math.ceil(THEME_SKINS.length / cols);
-    const gapX = isPortrait ? 12 : isCompact ? 15 : 20;
-    const gapY = isPortrait ? 12 : isShortLandscape ? 8 : isCompact ? 12 : 18;
+    const cardsTopBound = nameBarY + nameBarH / 2 + cardsGapTop;
     const cardW = Math.floor((usableW - gapX * (cols - 1)) / cols);
-    const maxCardH = isPortrait ? 124 : isShortLandscape ? 92 : 138;
-    const cardH = Math.min(maxCardH, Math.floor((availH - gapY * (rows - 1)) / rows));
-    const totalH = cardH * rows + gapY * (rows - 1);
-    const startY = cardsTopBound + (availH - totalH) / 2 + cardH / 2;
+    const startY = cardsTopBound + cardH / 2;
+    const backY = cardsTopBound + rows * cardH + (rows - 1) * gapY + backGap + backH / 2;
 
     const ribbonH = isPortrait ? 26 : isShortLandscape ? 22 : 30;
     const bodyTop = -cardH / 2 + ribbonH;
@@ -3741,6 +4133,10 @@ export class TitleScene extends Phaser.Scene {
     const headerTexts: Phaser.GameObjects.Text[] = [];
     const nameTexts: Phaser.GameObjects.Text[] = [];
     const descTexts: Phaser.GameObjects.Text[] = [];
+    const itemRects: { top: number; bottom: number }[] = [
+      { top: toggleBarY - toggleBarH / 2 - topBound, bottom: toggleBarY + toggleBarH / 2 - topBound },
+      { top: nameBarY - nameBarH / 2 - topBound, bottom: nameBarY + nameBarH / 2 - topBound },
+    ];
 
     THEME_SKINS.forEach((def, idx) => {
       const col = idx % cols;
@@ -3820,13 +4216,16 @@ export class TitleScene extends Phaser.Scene {
           .zone(0, 0, Math.max(cardW, 44), Math.max(cardH, 44))
           .setInteractive({ useHandCursor: true })
           .on('pointerover', () => {
+            if (this.activeScrollDrag?.moved) return;
             if (this.themeFocusRow !== 'themes' || this.selectedThemeIdx !== idx) {
               this.themeFocusRow = 'themes';
               this.selectedThemeIdx = idx;
               this.refreshSelectionVisuals();
             }
           })
-          .on('pointerdown', () => {
+          .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+            if (this.shouldSuppressScrollTap(pointer)) return;
+            if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
             this.themeFocusRow = 'themes';
             this.selectedThemeIdx = idx;
             gameAudio.playGem();
@@ -3835,7 +4234,8 @@ export class TitleScene extends Phaser.Scene {
       );
 
       this.themeContainers.push(c);
-      this.uiRoot.add(c);
+      contentContainer.add(c);
+      itemRects.push({ top: cy - cardH / 2 - topBound, bottom: cy + cardH / 2 - topBound });
     });
 
     // Enforce identical text scale across all 6 cards so no card looks smaller or more cramped
@@ -3860,7 +4260,26 @@ export class TitleScene extends Phaser.Scene {
       }
     }
 
-    this.addBackButton(centerX, backY, backH);
+    this.addBackButton(centerX, backY, backH, contentContainer, clipBounds);
+
+    if (needsScroll) {
+      const initialFocusIdx =
+        this.themeFocusRow === 'gender'
+          ? 0
+          : this.themeFocusRow === 'name'
+            ? 1
+            : 2 + this.selectedThemeIdx;
+      this.attachPageScrollViewport({
+        viewLeft,
+        topBound,
+        gridW: usableW,
+        viewH,
+        contentH,
+        contentContainer,
+        itemRects,
+        initialFocusIdx,
+      });
+    }
   }
 
   private pushState(): void {

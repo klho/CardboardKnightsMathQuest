@@ -134,6 +134,30 @@ export class EndingScene extends Phaser.Scene {
 
   preload(): void {
     queueThemeHeroPacks(this, getActiveTheme());
+
+    const ending = this.dataIn.endingType;
+    const bgKey = ending ? ENDING_COPY[ending].bg : 'bg_garden';
+    const bgUrls: Record<string, string> = {
+      bg_dragon: 'assets/backgrounds/ending_dragon.png',
+      bg_treasure: 'assets/backgrounds/ending_treasure.png',
+      bg_garden: 'assets/backgrounds/ending_garden.png',
+      bg_banquet: 'assets/backgrounds/ending_banquet.png',
+      bg_observatory: 'assets/backgrounds/ending_observatory.png',
+      bg_parade: 'assets/backgrounds/ending_parade.png',
+    };
+    if (!this.textures.exists(bgKey) && bgUrls[bgKey]) {
+      this.load.image(bgKey, bgUrls[bgKey]);
+    }
+    if (ending === 'dragon' && !this.anims.exists('dragon_sleep')) {
+      if (this.cache.json.exists('dragon_sleep_pack')) {
+        this.cache.json.remove('dragon_sleep_pack');
+      }
+      this.load.pack('dragon_sleep_pack', 'assets/dragon_sleep/pack.json');
+    } else if (ending === 'treasure' && !this.textures.exists('ending_treasure_chest')) {
+      this.load.image('ending_treasure_chest', 'assets/sprites/ending_treasure_chest.png');
+    } else if (ending === 'observatory' && !this.textures.exists('ending_observatory_telescope')) {
+      this.load.image('ending_observatory_telescope', 'assets/sprites/ending_observatory_telescope.png');
+    }
   }
 
   create(): void {
@@ -346,6 +370,14 @@ export class EndingScene extends Phaser.Scene {
 
   private buildSceneVisuals(): void {
     this.tweens.killAll();
+    if (this.treasureSparkleTimer) {
+      this.treasureSparkleTimer.remove(false);
+      this.treasureSparkleTimer = undefined;
+    }
+    if (this.shootingStarTimer) {
+      this.shootingStarTimer.remove(false);
+      this.shootingStarTimer = undefined;
+    }
     const existingChildren = [...this.children.list];
     for (const child of existingChildren) {
       if (child.scene) {
@@ -506,11 +538,6 @@ export class EndingScene extends Phaser.Scene {
         });
       });
     } else if (ending === 'treasure') {
-      if (this.treasureSparkleTimer) {
-        this.treasureSparkleTimer.remove(false);
-        this.treasureSparkleTimer = undefined;
-      }
-
       const chestX = isPortrait ? w * 0.74 : w * 0.82;
       const chestY = floorY + 8;
       const chestScale = charScale * (isPortrait ? 0.34 : 0.44);
@@ -624,9 +651,6 @@ export class EndingScene extends Phaser.Scene {
       }
 
       // Animated golden shooting stars streaking across the Cloudtop Observatory sky!
-      if (this.shootingStarTimer) {
-        this.shootingStarTimer.remove(false);
-      }
       const spawnShootingStar = () => {
         if (!this.scene.isActive()) return;
         const sx = Phaser.Math.Between(Math.round(w * 0.08), Math.round(w * 0.65));

@@ -21,6 +21,7 @@ import {
 import { liveGameState, syncGameState } from './stateBridge';
 import type { HeroGender, ThemeSkinId } from './data/themes';
 import type { DifficultyId, EndingType, GameMode, GradeLevelId, SkillFloorId, SpeedrunVariant, StackedOperator } from './types';
+import { toggleFullscreen } from './utils/fullscreenHelper';
 
 function enableTileSpriteHardwareRepeat(game: Phaser.Game): void {
   const nodes = (game.renderer as any)?.renderNodes;
@@ -177,6 +178,13 @@ function installGlobalHotkeys(game: Phaser.Game): void {
       return;
     }
 
+    if (e.key === 'f' || e.key === 'F' || e.code === 'KeyF') {
+      e.preventDefault();
+      gameAudio.playMove();
+      toggleFullscreen(game.scale);
+      return;
+    }
+
     if (e.key === 'g' || e.key === 'G' || e.code === 'KeyG') {
       e.preventDefault();
       const next: HeroGender = getHeroGender() === 'boy' ? 'girl' : 'boy';
@@ -324,6 +332,7 @@ window.game = {
     accuracyPct?: number;
     difficulty?: DifficultyId;
     minibossesDefeated?: number;
+    speedrunVariant?: SpeedrunVariant;
   }): void {
     const active = phaserGame.scene.getScenes(true)[0];
     if (!active) return;
@@ -336,6 +345,7 @@ window.game = {
     const accuracyPct = opts?.accuracyPct ?? 94;
     const difficulty = opts?.difficulty ?? 'knight';
     const minibossesDefeated = opts?.minibossesDefeated ?? (mode === 'tower' ? 3 : 0);
+    const speedrunVariant = opts?.speedrunVariant;
     const reachedTop = mode !== 'speedrun';
     const isPerfectAccuracy = accuracyPct >= 100 && solvedCount > 0;
     const score = gemsEarned * 10;
@@ -361,6 +371,7 @@ window.game = {
       solvedCount,
       reachedTop,
       activeTheme: getActiveTheme(),
+      speedrunVariant,
       gradeLevel: 1,
       difficulty,
     });

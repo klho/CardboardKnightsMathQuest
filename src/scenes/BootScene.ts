@@ -9,7 +9,6 @@ const ANIM_PACKS = [
   'knight_cheer',
   'knight_oops',
   'gargoyle_idle',
-  'dragon_sleep',
 ];
 
 export class BootScene extends Phaser.Scene {
@@ -52,20 +51,13 @@ export class BootScene extends Phaser.Scene {
 
     this.load.maxParallelDownloads = 64;
 
-    // Backgrounds (Classic Castle + 5 storybook Theme Worlds + Endings + Treasure Room)
+    // Backgrounds (Classic Castle + 5 storybook Theme Worlds; Ending & Treasure Room backdrops lazy-load per scene)
     this.load.image('bg_castle', 'assets/backgrounds/castle_hall.png');
     this.load.image('bg_theme_ninja', 'assets/backgrounds/theme_ninja.png');
     this.load.image('bg_theme_wizard', 'assets/backgrounds/theme_wizard.png');
     this.load.image('bg_theme_space', 'assets/backgrounds/theme_space.png');
     this.load.image('bg_theme_diver', 'assets/backgrounds/theme_diver.png');
     this.load.image('bg_theme_pirate', 'assets/backgrounds/theme_pirate.png');
-    this.load.image('bg_dragon', 'assets/backgrounds/ending_dragon.png');
-    this.load.image('bg_treasure', 'assets/backgrounds/ending_treasure.png');
-    this.load.image('bg_garden', 'assets/backgrounds/ending_garden.png');
-    this.load.image('bg_banquet', 'assets/backgrounds/ending_banquet.png');
-    this.load.image('bg_observatory', 'assets/backgrounds/ending_observatory.png');
-    this.load.image('bg_parade', 'assets/backgrounds/ending_parade.png');
-    this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
 
     // Props & fallback static sprites (Classic + 5 storybook Theme Doors)
     this.load.spritesheet('door_sheet', 'assets/sprites/door_sheet_2x1.png', {
@@ -100,6 +92,10 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 512,
       frameHeight: 512,
     });
+    this.load.spritesheet('collectibles_speed_bonus', 'assets/sprites/collectibles_speed_bonus_2x1.png', {
+      frameWidth: 512,
+      frameHeight: 512,
+    });
     this.load.image('knight_static', 'assets/knight_idle.png');
     this.load.image('hero_ninja_static', 'assets/hero_ninja_idle.png');
     this.load.image('hero_wizard_static', 'assets/hero_wizard_idle.png');
@@ -114,13 +110,6 @@ export class BootScene extends Phaser.Scene {
     this.load.image('hero_girl_pirate_static', 'assets/hero_girl_pirate_idle.png');
     this.load.image('gargoyle_static', 'assets/gargoyle_idle.png');
     this.load.image('dragon_static', 'assets/dragon_idle.png');
-    this.load.image('boss_tincan_troll', 'assets/sprites/boss_tincan_troll.png');
-    this.load.image('boss_clockwork_owl', 'assets/sprites/boss_clockwork_owl.png');
-    this.load.image('boss_clockwork_golem', 'assets/sprites/boss_clockwork_golem.png');
-    this.load.image('boss_slime_jester', 'assets/sprites/boss_slime_jester.png');
-    this.load.image('boss_frost_yeti', 'assets/sprites/boss_frost_yeti.png');
-    this.load.image('boss_cardboard_dragon', 'assets/sprites/boss_cardboard_dragon.png');
-    this.load.image('tier_stairway', 'assets/sprites/tier_stairway.png');
 
     // Load core animation packs + the active saved Theme Skin & Hero Gender's packs (others load on-demand)
     for (const anim of ANIM_PACKS) {
@@ -171,8 +160,6 @@ export class BootScene extends Phaser.Scene {
     this.load.image('world_art_6', 'assets/sprites/collectible_ending_banquet.png');
     this.load.image('world_art_7', 'assets/sprites/collectible_ending_observatory.png');
     this.load.image('world_art_8', 'assets/sprites/collectible_ending_parade.png');
-    this.load.image('ending_treasure_chest', 'assets/sprites/ending_treasure_chest.png');
-    this.load.image('ending_observatory_telescope', 'assets/sprites/ending_observatory_telescope.png');
   }
 
   private createStarGemTexture(): void {
