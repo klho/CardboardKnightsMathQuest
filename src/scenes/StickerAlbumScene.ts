@@ -27,6 +27,7 @@ import {
   ensureStickerTextures,
   getStickerTextureKey,
 } from '../utils/stickerArt';
+import { queueMasteryArtAssets } from '../utils/themeWorldTextures';
 
 interface PlacedSpriteEntry {
   data: PlacedSticker;
@@ -107,6 +108,7 @@ export class StickerAlbumScene extends Phaser.Scene {
   }
 
   preload(): void {
+    queueMasteryArtAssets(this);
     if (!this.textures.exists('bg_treasure_room')) {
       this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
     }
@@ -134,6 +136,12 @@ export class StickerAlbumScene extends Phaser.Scene {
       if (this.onResizeBound) {
         this.scale.off('resize', this.onResizeBound);
       }
+      for (const texKey of this.pageBackdropTexByPage.values()) {
+        if (this.textures.exists(texKey)) {
+          this.textures.remove(texKey);
+        }
+      }
+      this.pageBackdropTexByPage.clear();
     });
 
     gameAudio.startBgm();
@@ -538,29 +546,31 @@ export class StickerAlbumScene extends Phaser.Scene {
 
     // Top Header Bar
     const headerY = isCompact ? 26 : 32;
-    const titleSize = isPortrait ? 21 : isCompact ? 22 : 28;
-    const titleX = isPortrait ? 14 : 24;
-    this.add
-      .text(titleX, headerY, 'Sticker Album', {
-        fontFamily: '"Lilita One", sans-serif',
-        fontSize: `${titleSize}px`,
-        color: '#fff4c2',
-        stroke: '#3e2723',
-        strokeThickness: 5,
-      })
-      .setOrigin(0, 0.5)
-      .setDepth(20);
-
-    // Fullscreen & Sound Mute Buttons (top-right)
     const useIconMute = isCompactMuteViewport(w, h);
     const fsW = useIconMute ? 38 : 40;
     const muteW = useIconMute ? 40 : 114;
     const muteH = 34;
     const topGap = useIconMute ? 6 : 8;
+    const leftMargin = isPortrait ? 12 : 16;
     const rightMargin = isPortrait ? 12 : 16;
     const fsX = w - rightMargin - fsW / 2;
     const muteX = fsX - fsW / 2 - topGap - muteW / 2;
 
+    // Top-left Back button
+    const backW = isPortrait ? 76 : useIconMute ? 84 : 114;
+    const backX = leftMargin + backW / 2;
+    this.createPillButton(
+      backX,
+      headerY,
+      backW,
+      34,
+      isPortrait || useIconMute ? '← Back' : '← Back (ESC)',
+      0x5d4037,
+      0xffd54f,
+      () => this.goBack(),
+    );
+
+    // Fullscreen & Sound Mute Buttons (top-right)
     createFullscreenButton(this, {
       x: fsX,
       y: headerY,
@@ -594,25 +604,13 @@ export class StickerAlbumScene extends Phaser.Scene {
       this.updateMuteBtnVisual(muted);
     });
 
-    // Back button (left of Sound button)
-    const backW = isPortrait ? 76 : useIconMute ? 84 : 114;
-    const backX = muteX - muteW / 2 - (useIconMute ? 6 : 10) - backW / 2;
-    this.createPillButton(
-      backX,
-      headerY,
-      backW,
-      34,
-      isPortrait || useIconMute ? '← Back' : '← Back (ESC)',
-      0x5d4037,
-      0xffd54f,
-      () => this.goBack(),
-    );
-
-    // Unlocked count badge
+    // Unlocked count badge (left of Mute button on landscape)
+    let titleMaxRight = muteX - muteW / 2 - 10;
     const countLabel = `★ ${unlocked.length}/${STICKERS.length} Stickers`;
     if (!isPortrait) {
       const badgeW = 148;
-      const badgeX = backX - backW / 2 - 12 - badgeW / 2;
+      const badgeX = muteX - muteW / 2 - 12 - badgeW / 2;
+      titleMaxRight = badgeX - badgeW / 2 - 12;
       const badgeBg = this.add.graphics().setDepth(20);
       badgeBg.fillStyle(0x3a2315, 0.9);
       badgeBg.fillRoundedRect(badgeX - badgeW / 2, headerY - 16, badgeW, 32, 14);
@@ -627,6 +625,24 @@ export class StickerAlbumScene extends Phaser.Scene {
         })
         .setOrigin(0.5)
         .setDepth(21);
+    }
+
+    // Sticker Album title cleanly placed after the top-left Back button
+    const titleSize = isPortrait ? 20 : isCompact ? 22 : 28;
+    const titleX = leftMargin + backW + (isPortrait ? 10 : 14);
+    const titleTxt = this.add
+      .text(titleX, headerY, 'Sticker Album', {
+        fontFamily: '"Lilita One", sans-serif',
+        fontSize: `${titleSize}px`,
+        color: '#fff4c2',
+        stroke: '#3e2723',
+        strokeThickness: 5,
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(20);
+    const maxTitleW = Math.max(80, titleMaxRight - titleX);
+    if (titleTxt.width > maxTitleW) {
+      titleTxt.setScale(maxTitleW / titleTxt.width);
     }
 
     // Main Layout Regions
@@ -1480,7 +1496,13 @@ export class StickerAlbumScene extends Phaser.Scene {
     if (this.selectionRing) {
       if (this.selectedPlacedUid) {
         this.selectionRing.clear();
-        const sel = this.placedEntries.find((e) => e.data.uid === this.selectedPlacedUid);
+        let sel: (typeof this.placedEntries)[number] | undefined;
+        for (let i = 0; i < this.placedEntries.length; i++) {
+          if (this.placedEntries[i].data.uid === this.selectedPlacedUid) {
+            sel = this.placedEntries[i];
+            break;
+          }
+        }
         if (sel) {
           const r = 48 * sel.baseScale;
           const pulseAlpha = 0.82 + Math.sin(t * 2.5) * 0.18;
@@ -1495,15 +1517,9 @@ export class StickerAlbumScene extends Phaser.Scene {
           // Directional move pips when actively in canvas select mode
           if (this.focusSection === 'canvas' && this.canvasMode === 'select') {
             const d = r + 7;
-            const dirs: [number, number][] = [
-              [0, -1],
-              [0, 1],
-              [-1, 0],
-              [1, 0],
-            ];
-            for (const [dx, dy] of dirs) {
-              const px = sx + dx * d;
-              const py = sy + dy * d;
+            for (let i = 0; i < CARDINAL_DIRS.length; i++) {
+              const px = sx + CARDINAL_DIRS[i][0] * d;
+              const py = sy + CARDINAL_DIRS[i][1] * d;
               this.selectionRing.fillStyle(0x3e2723, 0.9);
               this.selectionRing.fillCircle(px, py, 5);
               this.selectionRing.fillStyle(0xffe066, 1);
@@ -1517,3 +1533,10 @@ export class StickerAlbumScene extends Phaser.Scene {
     }
   }
 }
+
+const CARDINAL_DIRS: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [0, 1],
+  [-1, 0],
+  [1, 0],
+];

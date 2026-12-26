@@ -16,7 +16,7 @@ interface FullscreenElement extends HTMLElement {
   msRequestFullscreen?: () => Promise<void> | void;
 }
 
-export function isFullscreenActive(scale?: Phaser.Scale.ScaleManager): boolean {
+function isFullscreenActive(scale?: Phaser.Scale.ScaleManager): boolean {
   if (typeof document !== 'undefined') {
     const doc = document as FullscreenDocument;
     if (
@@ -117,7 +117,7 @@ export function toggleFullscreen(scale?: Phaser.Scale.ScaleManager): boolean {
   return isFullscreenActive(scale);
 }
 
-export function onFullscreenChange(
+function onFullscreenChange(
   scale: Phaser.Scale.ScaleManager | undefined,
   callback: (isFs: boolean) => void,
 ): () => void {
@@ -146,7 +146,7 @@ export function onFullscreenChange(
   };
 }
 
-export interface FullscreenButtonOptions {
+interface FullscreenButtonOptions {
   x: number;
   y: number;
   w: number;

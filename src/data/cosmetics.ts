@@ -1,5 +1,5 @@
 export type CosmeticSlot = 'trinket';
-export type ShopShelfId = 'pets' | 'companions' | 'trinkets';
+type ShopShelfId = 'pets' | 'companions' | 'trinkets';
 
 export type TrinketCosmeticId =
   | 'trinket_none'

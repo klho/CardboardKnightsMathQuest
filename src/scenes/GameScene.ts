@@ -63,7 +63,13 @@ import {
   playStreakCelebration,
   type StreakCelebrationKind,
 } from '../utils/quirksAndCelebrations';
-import { getThemeBgKey, getThemeDoorKey } from '../utils/themeWorldTextures';
+import {
+  getThemeBgKey,
+  getThemeDoorKey,
+  queueCelebrationSprites,
+  queueThemeBgAsset,
+  queueThemeDoorAsset,
+} from '../utils/themeWorldTextures';
 
 const SPEEDRUN_SECONDS = 60;
 const STREAK_SPARKLE_COLORS = [0xffd54f, 0xff7043, 0x4dd0e1, 0xba68c8, 0x81c784, 0xfff176];
@@ -544,7 +550,7 @@ export class GameScene extends Phaser.Scene {
       ['boss_frost_yeti', 'assets/sprites/boss_frost_yeti.png'],
       ['boss_cardboard_dragon', 'assets/sprites/boss_cardboard_dragon.png'],
     ];
-    let queued = false;
+    let queued = queueCelebrationSprites(this);
     for (const [key, url] of gameImages) {
       if (!this.textures.exists(key)) {
         this.load.image(key, url);
@@ -555,7 +561,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   preload(): void {
-    queueThemeHeroPacks(this, getActiveTheme());
+    const activeTheme = getActiveTheme();
+    queueThemeBgAsset(this, activeTheme);
+    queueThemeDoorAsset(this, activeTheme);
+    queueThemeHeroPacks(this, activeTheme);
     if (this.initialPreviewRoom !== null) {
       this.queueGameSceneExtraImages();
     }
@@ -691,6 +700,7 @@ export class GameScene extends Phaser.Scene {
       duration: 480,
       ease: 'Sine.easeInOut',
       onUpdate: (tw) => {
+        if (!this.bgAtmosphere?.active) return;
         const v = tw.getValue() ?? 0;
         const cWash = Phaser.Display.Color.Interpolate.ColorWithColor(fromWash, toWash, 100, v);
         const washHex = Phaser.Display.Color.GetColor(cWash.r, cWash.g, cWash.b);
@@ -1055,13 +1065,13 @@ export class GameScene extends Phaser.Scene {
     const topY = Math.max(26, h * 0.052);
     const pillH = 38;
 
-    // Right side buttons: Menu, Mute, & Fullscreen
+    // Right side buttons: Mute & Fullscreen
     const btnSize = isCompact ? 34 : 40;
     const btnGap = isCompact ? 6 : 10;
+    const leftMargin = isCompact ? 10 : 16;
     const rightMargin = isCompact ? 10 : 16;
     const fsX = w - rightMargin - btnSize / 2;
     const muteX = fsX - btnSize - btnGap;
-    const menuX = muteX - btnSize - btnGap;
     const btnHitW = isCompact ? Math.min(44, btnSize + btnGap) : 44;
 
     // Fullscreen toggle button
@@ -1097,7 +1107,8 @@ export class GameScene extends Phaser.Scene {
       ),
     );
 
-    // Home / Menu button
+    // Top-left Home / Menu button
+    const menuX = leftMargin + btnSize / 2;
     const menuBg = this.add.graphics();
     menuBg.fillStyle(0x4a2e19, 0.92);
     menuBg.fillRoundedRect(menuX - btnSize / 2, topY - pillH / 2, btnSize, pillH, 12);
@@ -1120,17 +1131,14 @@ export class GameScene extends Phaser.Scene {
         }),
     );
 
-    // Keep left-most pill inset >= 64px on narrow screens so host Play menu never overlaps
-    const leftInset = isCompact ? 64 : 20;
-
-    // Gems Pill width (computed first so Room Pill never collides with right-side buttons)
+    // Room / Mode Pill & Gems Pill cleanly following the top-left Home button
+    const roomLeft = menuX + btnSize / 2 + btnGap;
+    const pillGap = isCompact ? 6 : 8;
     const gemPillW = isCompact ? 66 : 104;
-
-    // Room / Mode Pill
-    const maxCompactRoomW = Math.max(88, menuX - btnSize / 2 - 8 - leftInset - gemPillW - 8);
+    const maxCompactRoomW = Math.max(88, muteX - btnSize / 2 - 8 - roomLeft - gemPillW - pillGap);
     const roomPillW = isCompact ? Math.min(118, maxCompactRoomW) : 156;
     this.hudRoomMaxTextW = roomPillW - 22;
-    const roomX = leftInset + roomPillW / 2;
+    const roomX = roomLeft + roomPillW / 2;
     const roomBg = this.add.graphics();
     roomBg.fillStyle(0x3e2723, 0.92);
     roomBg.fillRoundedRect(roomX - roomPillW / 2, topY - pillH / 2, roomPillW, pillH, 14);
@@ -1149,7 +1157,7 @@ export class GameScene extends Phaser.Scene {
     this.hudLayer.add(this.hudRoomText);
 
     // Gems Pill
-    const gemX = roomX + roomPillW / 2 + 8 + gemPillW / 2;
+    const gemX = roomX + roomPillW / 2 + pillGap + gemPillW / 2;
     const gemBg = this.add.graphics();
     gemBg.fillStyle(0x3e2723, 0.92);
     gemBg.fillRoundedRect(gemX - gemPillW / 2, topY - pillH / 2, gemPillW, pillH, 14);
@@ -1170,7 +1178,7 @@ export class GameScene extends Phaser.Scene {
     this.hudLayer.add(this.hudGemText);
 
     const leftRow1End = gemX + gemPillW / 2;
-    let rightMostBound = menuX - btnSize / 2 - 10;
+    let rightMostBound = muteX - btnSize / 2 - 10;
     let hintSecondRowLeftEdge = w - 16;
 
     // On-demand Gargoyle Hint button in Practice Nook mode!

@@ -2,7 +2,7 @@ export type ThemeSkinId = 'knight' | 'ninja' | 'wizard' | 'space' | 'diver' | 'p
 export type HeroGender = 'boy' | 'girl';
 export const VALID_HERO_GENDERS: readonly HeroGender[] = ['boy', 'girl'] as const;
 
-export interface ThemeSkinDef {
+interface ThemeSkinDef {
   id: ThemeSkinId;
   name: string;
   shortName: string;

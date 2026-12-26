@@ -20,10 +20,10 @@ export type StickerId =
   | 'sticker_mastery_boss'
   | 'sticker_mastery_collector';
 
-export type StickerCategory = 'milestone' | 'streak' | 'achievement' | 'mastery';
-export type StickerAnimStyle = 'bounce' | 'wiggle' | 'float' | 'pulse' | 'spin' | 'twinkle';
+type StickerCategory = 'milestone' | 'streak' | 'achievement' | 'mastery';
+type StickerAnimStyle = 'bounce' | 'wiggle' | 'float' | 'pulse' | 'spin' | 'twinkle';
 
-export interface StickerDef {
+interface StickerDef {
   id: StickerId;
   name: string;
   shortName: string;
@@ -49,7 +49,7 @@ export interface PlacedSticker {
   rotation: number;
 }
 
-export interface AlbumPageDef {
+interface AlbumPageDef {
   id: string;
   title: string;
   skyTop: number;

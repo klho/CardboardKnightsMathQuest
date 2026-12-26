@@ -12,6 +12,13 @@ export function getHeroStaticKey(theme: ThemeSkinId, gender: HeroGender): string
   return theme === 'knight' ? 'knight_static' : `hero_${theme}_static`;
 }
 
+function getHeroStaticUrl(theme: ThemeSkinId, gender: HeroGender): string {
+  if (gender === 'girl') {
+    return `assets/hero_girl_${theme}_idle.png`;
+  }
+  return theme === 'knight' ? 'assets/knight_idle.png' : `assets/hero_${theme}_idle.png`;
+}
+
 function getHeroAnimPrefix(theme: ThemeSkinId, gender: HeroGender): string | null {
   if (gender === 'girl') {
     return `hero_girl_${theme}`;
@@ -23,8 +30,8 @@ function getHeroAnimPrefix(theme: ThemeSkinId, gender: HeroGender): string | nul
 }
 
 /**
- * Queues a theme's original, un-tinted storybook hero animation packs (for girl heroes
- * across all 6 themes, and non-knight boy themes).
+ * Queues a theme's original, un-tinted storybook hero static fallback & animation packs
+ * (for girl heroes across all 6 themes, and non-knight boy themes).
  * Returns `true` if any assets were queued on `scene.load`.
  */
 export function queueThemeHeroPacks(
@@ -34,6 +41,12 @@ export function queueThemeHeroPacks(
 ): boolean {
   let queued = false;
   const gender = overrideGender ?? getSave().heroGender ?? 'boy';
+  const staticKey = getHeroStaticKey(theme, gender);
+  if (!scene.textures.exists(staticKey)) {
+    scene.load.image(staticKey, getHeroStaticUrl(theme, gender));
+    queued = true;
+  }
+
   const prefix = getHeroAnimPrefix(theme, gender);
 
   if (prefix) {

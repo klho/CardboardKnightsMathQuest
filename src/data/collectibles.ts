@@ -1,7 +1,7 @@
 import type { DifficultyId, EndingType, GameMode, GradeLevelId, SkillFloorId, SpeedrunVariant } from '../types';
 import type { ThemeSkinId } from './themes';
 
-export type TowerGradeTrophyId =
+type TowerGradeTrophyId =
   | 'tower_g0_squire'
   | 'tower_g1_squire'
   | 'tower_g2_squire'
@@ -30,7 +30,7 @@ export type TowerGradeTrophyId =
   | 'tower_g7_champion'
   | 'tower_g8_champion';
 
-export type SkillRankTrophyId =
+type SkillRankTrophyId =
   | 'skill_counting_squire'
   | 'skill_shapes_squire'
   | 'skill_measurement_squire'
@@ -99,7 +99,7 @@ export type CollectibleId =
   | TowerGradeTrophyId
   | SkillRankTrophyId;
 
-export type CollectibleShelf =
+type CollectibleShelf =
   | 'tower'
   | 'speedrun'
   | 'worlds'

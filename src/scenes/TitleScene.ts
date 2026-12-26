@@ -47,7 +47,11 @@ import {
   type StreakCelebrationKind,
 } from '../utils/quirksAndCelebrations';
 import { triggerHeroPetTap } from '../utils/heroTrinket';
-import { getThemeBgKey } from '../utils/themeWorldTextures';
+import {
+  getThemeBgKey,
+  queueCelebrationSprites,
+  queueThemeBgAsset,
+} from '../utils/themeWorldTextures';
 
 interface ModeCardDef {
   mode: GameMode;
@@ -286,7 +290,9 @@ export class TitleScene extends Phaser.Scene {
   }
 
   preload(): void {
-    queueThemeHeroPacks(this, getActiveTheme());
+    const activeTheme = getActiveTheme();
+    queueThemeBgAsset(this, activeTheme);
+    queueThemeHeroPacks(this, activeTheme);
   }
 
   create(): void {
@@ -371,12 +377,12 @@ export class TitleScene extends Phaser.Scene {
     const idx = THEME_SKINS.findIndex((t) => t.id === themeId);
     if (idx >= 0) this.selectedThemeIdx = idx;
     if (!this.scene.isActive()) return;
-    const bgKey = getThemeBgKey(this, themeId);
-    if (this.bgTile?.active) {
-      this.bgTile.setTexture(bgKey);
+    const queuedBg = queueThemeBgAsset(this, themeId);
+    if (!queuedBg && this.bgTile?.active) {
+      this.bgTile.setTexture(getThemeBgKey(this, themeId));
       this.updateBgScale(this.scale.width, this.scale.height);
     }
-    this.syncKnightForThemeAndGender(themeId, gender);
+    this.syncKnightForThemeAndGender(themeId, gender, queuedBg);
     this.rebuildUI();
     this.pushState();
   }
@@ -386,31 +392,42 @@ export class TitleScene extends Phaser.Scene {
     this.selectedGenderIdx = gender === 'girl' ? 1 : 0;
     if (!this.scene.isActive()) return;
     const themeId = getActiveTheme();
-    this.syncKnightForThemeAndGender(themeId, gender);
+    this.syncKnightForThemeAndGender(themeId, gender, false);
     this.rebuildUI();
     this.pushState();
   }
 
-  private syncKnightForThemeAndGender(themeId: ThemeSkinId, gender: HeroGender): void {
+  private syncKnightForThemeAndGender(
+    themeId: ThemeSkinId,
+    gender: HeroGender,
+    queuedBg = false,
+  ): void {
     if (!this.knight?.active) return;
-    if (queueThemeHeroPacks(this, themeId, gender)) {
-      const staticKey = getHeroStaticKey(themeId, gender);
-      if (this.textures.exists(staticKey)) {
-        this.knight.stop();
-        this.knight.setTexture(staticKey).setOrigin(0.5, 1.0);
+    const queuedHero = queueThemeHeroPacks(this, themeId, gender);
+    if (queuedHero || queuedBg) {
+      if (queuedHero) {
+        const staticKey = getHeroStaticKey(themeId, gender);
+        if (this.textures.exists(staticKey)) {
+          this.knight.stop();
+          this.knight.setTexture(staticKey).setOrigin(0.5, 1.0);
+        }
       }
       this.load.once(Phaser.Loader.Events.COMPLETE, () => {
-        if (
-          this.scene.isActive() &&
-          this.knight?.active &&
-          getActiveTheme() === themeId &&
-          getHeroGender() === gender
-        ) {
+        if (!this.scene.isActive()) return;
+        const curTheme = getActiveTheme();
+        const curGender = getHeroGender();
+        if (queuedBg && this.bgTile?.active && curTheme === themeId) {
+          this.bgTile.setTexture(getThemeBgKey(this, themeId));
+          this.updateBgScale(this.scale.width, this.scale.height);
+        }
+        if (this.knight?.active && curTheme === themeId && curGender === gender) {
           prewarmKnightAnims(this, themeId, gender);
           playKnightAnim(this, this.knight, 'knight_idle', false, 1, undefined, themeId, gender);
         }
       });
-      this.load.start();
+      if (!this.load.isLoading()) {
+        this.load.start();
+      }
     } else {
       prewarmKnightAnims(this, themeId, gender);
       playKnightAnim(this, this.knight, 'knight_idle', false, 1, undefined, themeId, gender);
@@ -1346,54 +1363,96 @@ export class TitleScene extends Phaser.Scene {
     const fsW = useIconMute ? 38 : 42;
     const muteW = useIconMute ? 40 : 124;
     const topRightGap = useIconMute ? 6 : 10;
+    const leftMargin = isPortrait ? 12 : 16;
     const rightMargin = isPortrait ? 12 : 16;
     const fsX = w - rightMargin - fsW / 2;
     const muteX = fsX - fsW / 2 - topRightGap - muteW / 2;
 
-    // Top-left Theme / Skin switcher pill (kept >= 64px inset on narrow screens to clear host Play menu)
-    const themeLeftInset = isPortrait || isCompact ? 62 : 18;
-    const themeW = isPortrait ? 86 : isCompact ? 116 : 158;
-    const themeX = themeLeftInset + themeW / 2;
-    const themePillActive = this.subScreen === 'theme_select';
-    const themeBg = this.add.graphics();
-    themeBg.fillStyle(themePillActive ? 0xffb300 : activeThemeDef.border, 0.94);
-    themeBg.fillRoundedRect(themeX - themeW / 2, topY - pillH / 2, themeW, pillH, 14);
-    themeBg.lineStyle(2.5, themePillActive ? 0xfff59d : activeThemeDef.accent, 1);
-    themeBg.strokeRoundedRect(themeX - themeW / 2, topY - pillH / 2, themeW, pillH, 14);
-    this.uiRoot.add(themeBg);
+    // Top-left cluster: Back button on sub-screens, followed by Theme switcher pill
+    let topLeftCursor = leftMargin;
+    if (this.subScreen !== 'main') {
+      const backW = isPortrait ? 78 : useIconMute ? 84 : 124;
+      const backX = topLeftCursor + backW / 2;
+      const backBg = this.add.graphics();
+      backBg.fillStyle(0x6d4c41, 0.95);
+      backBg.fillRoundedRect(backX - backW / 2, topY - pillH / 2, backW, pillH, 14);
+      backBg.lineStyle(2.5, 0xffd54f, 1);
+      backBg.strokeRoundedRect(backX - backW / 2, topY - pillH / 2, backW, pillH, 14);
+      this.uiRoot.add(backBg);
 
-    const themeLabel = isPortrait
-      ? `${activeThemeDef.icon} Theme`
-      : useIconMute
-        ? `${activeThemeDef.icon} ${activeThemeDef.shortName}`
-        : `${activeThemeDef.icon} ${activeThemeDef.shortName} (T)`;
-    const themeTxt = this.add
-      .text(themeX, topY, themeLabel, {
-        fontFamily: '"Lilita One", sans-serif',
-        fontSize: isPortrait ? '13px' : '15px',
-        color: themePillActive ? '#3e2723' : '#fff8e1',
-      })
-      .setOrigin(0.5);
-    if (themeTxt.width > themeW - 12) themeTxt.setScale((themeW - 12) / themeTxt.width);
-    this.uiRoot.add(themeTxt);
-
-    this.uiRoot.add(
-      this.add
-        .zone(themeX, topY, Math.max(themeW, 44), Math.max(pillH, 44))
-        .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => {
-          gameAudio.playConfirm();
-          if (this.subScreen === 'theme_select') {
+      this.uiRoot.add(
+        this.add
+          .text(backX, topY, isPortrait || useIconMute ? '← Back' : '← Back (ESC)', {
+            fontFamily: '"Varela Round", sans-serif',
+            fontSize: '14px',
+            color: '#fff8e1',
+          })
+          .setOrigin(0.5),
+      );
+      this.uiRoot.add(
+        this.add
+          .zone(backX, topY, Math.max(backW, 44), Math.max(pillH, 44))
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => {
+            gameAudio.playMove();
             this.subScreen = 'main';
-          } else {
+            this.rebuildUI();
+            this.pushState();
+          }),
+      );
+      topLeftCursor += backW + (isPortrait ? 6 : 10);
+    }
+
+    if (this.subScreen !== 'theme_select') {
+      const themeW =
+        this.subScreen === 'main'
+          ? isPortrait
+            ? 92
+            : isCompact
+              ? 116
+              : 158
+          : isPortrait
+            ? 82
+            : isCompact
+              ? 108
+              : 148;
+      const themeX = topLeftCursor + themeW / 2;
+      const themeBg = this.add.graphics();
+      themeBg.fillStyle(activeThemeDef.border, 0.94);
+      themeBg.fillRoundedRect(themeX - themeW / 2, topY - pillH / 2, themeW, pillH, 14);
+      themeBg.lineStyle(2.5, activeThemeDef.accent, 1);
+      themeBg.strokeRoundedRect(themeX - themeW / 2, topY - pillH / 2, themeW, pillH, 14);
+      this.uiRoot.add(themeBg);
+
+      const themeLabel = isPortrait
+        ? `${activeThemeDef.icon} Theme`
+        : useIconMute
+          ? `${activeThemeDef.icon} ${activeThemeDef.shortName}`
+          : `${activeThemeDef.icon} ${activeThemeDef.shortName} (T)`;
+      const themeTxt = this.add
+        .text(themeX, topY, themeLabel, {
+          fontFamily: '"Lilita One", sans-serif',
+          fontSize: isPortrait ? '13px' : '15px',
+          color: '#fff8e1',
+        })
+        .setOrigin(0.5);
+      if (themeTxt.width > themeW - 12) themeTxt.setScale((themeW - 12) / themeTxt.width);
+      this.uiRoot.add(themeTxt);
+
+      this.uiRoot.add(
+        this.add
+          .zone(themeX, topY, Math.max(themeW, 44), Math.max(pillH, 44))
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => {
+            gameAudio.playConfirm();
             this.subScreen = 'theme_select';
             this.themeFocusRow = 'themes';
             this.selectedGenderIdx = getHeroGender() === 'girl' ? 1 : 0;
-          }
-          this.rebuildUI();
-          this.pushState();
-        }),
-    );
+            this.rebuildUI();
+            this.pushState();
+          }),
+      );
+    }
 
     // Fullscreen toggle button (top-right corner)
     createFullscreenButton(this, {
@@ -1431,11 +1490,12 @@ export class TitleScene extends Phaser.Scene {
 
     // Title Banner (on short mobile landscape setup screens, tuck single-line title cleanly between top pills)
     const isSetupShortLandscape = isShortLandscape && this.subScreen !== 'main';
+    const setupTitleTuckMinW = this.subScreen === 'theme_select' ? 660 : 800;
     const titleY = isPortrait
       ? h * 0.135
       : isSetupShortLandscape
-        ? w < 700
-          ? 48
+        ? w < setupTitleTuckMinW
+          ? 52
           : 30
         : isShortLandscape
           ? Math.max(66, h * 0.17)
@@ -2922,41 +2982,8 @@ export class TitleScene extends Phaser.Scene {
     clipBounds?: { top: number; bottom: number },
   ): void {
     const compactBtn = !isPortrait && actionH < 42;
-    const startW = isPortrait ? 210 : compactBtn ? 256 : 272;
-    const backW = isPortrait ? 112 : compactBtn ? 128 : 140;
-    const gapBtn = 14;
-    const startX = centerX + backW / 2 + gapBtn / 2;
-    const backX = centerX - startW / 2 - gapBtn / 2;
-
-    const backBg = this.add.graphics();
-    backBg.fillStyle(0x6d4c41, 0.95);
-    backBg.fillRoundedRect(backX - backW / 2, actionY - actionH / 2, backW, actionH, 14);
-    backBg.lineStyle(2.5, 0xffd54f, 1);
-    backBg.strokeRoundedRect(backX - backW / 2, actionY - actionH / 2, backW, actionH, 14);
-    parentContainer.add(backBg);
-
-    parentContainer.add(
-      this.add
-        .text(backX, actionY, isPortrait ? '← Back' : '← Back (ESC)', {
-          fontFamily: '"Varela Round", sans-serif',
-          fontSize: compactBtn ? '13.5px' : '14px',
-          color: '#fff8e1',
-        })
-        .setOrigin(0.5),
-    );
-    parentContainer.add(
-      this.add
-        .zone(backX, actionY, Math.max(backW, 44), Math.max(actionH, 44))
-        .setInteractive({ useHandCursor: true })
-        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
-          if (this.shouldSuppressScrollTap(pointer)) return;
-          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
-          gameAudio.playMove();
-          this.subScreen = 'main';
-          this.rebuildUI();
-          this.pushState();
-        }),
-    );
+    const startW = isPortrait ? 248 : compactBtn ? 264 : 284;
+    const startX = centerX;
 
     const startC = this.add.container(startX, actionY);
     const startGlow = this.add.graphics().setName('glow');
@@ -3061,45 +3088,6 @@ export class TitleScene extends Phaser.Scene {
     );
     this.practiceStartBtn = startC;
     parentContainer.add(startC);
-  }
-
-  private addBackButton(
-    centerX: number,
-    backY: number,
-    backH = 38,
-    parentContainer: Phaser.GameObjects.Container = this.uiRoot,
-    clipBounds?: { top: number; bottom: number },
-  ): void {
-    const backW = 156;
-    const backBg = this.add.graphics();
-    backBg.fillStyle(0x6d4c41, 0.95);
-    backBg.fillRoundedRect(centerX - backW / 2, backY - backH / 2, backW, backH, 14);
-    backBg.lineStyle(2.5, 0xffd54f, 1);
-    backBg.strokeRoundedRect(centerX - backW / 2, backY - backH / 2, backW, backH, 14);
-    parentContainer.add(backBg);
-
-    parentContainer.add(
-      this.add
-        .text(centerX, backY, '← Back (ESC)', {
-          fontFamily: '"Varela Round", sans-serif',
-          fontSize: '14px',
-          color: '#fff8e1',
-        })
-        .setOrigin(0.5),
-    );
-    parentContainer.add(
-      this.add
-        .zone(centerX, backY, Math.max(backW, 44), Math.max(backH, 44))
-        .setInteractive({ useHandCursor: true })
-        .on('pointerup', (pointer: Phaser.Input.Pointer) => {
-          if (this.shouldSuppressScrollTap(pointer)) return;
-          if (clipBounds && (pointer.y < clipBounds.top || pointer.y > clipBounds.bottom)) return;
-          gameAudio.playMove();
-          this.subScreen = 'main';
-          this.rebuildUI();
-          this.pushState();
-        }),
-    );
   }
 
   private createGradeCard(
@@ -3854,15 +3842,13 @@ export class TitleScene extends Phaser.Scene {
     const nameBarH = isPortrait ? 36 : isShortLandscape ? 32 : 38;
     const nameBarGap = isPortrait ? 6 : isShortLandscape ? 5 : 8;
     const cardsGapTop = isPortrait ? 10 : isShortLandscape ? 8 : 12;
-    const backGap = isPortrait ? 10 : isShortLandscape ? 8 : 12;
-    const backH = isShortLandscape ? 34 : 38;
 
     const cols = isPortrait ? 2 : 3;
     const rows = Math.ceil(THEME_SKINS.length / cols);
     const gapX = isPortrait ? 12 : isCompact ? 15 : 20;
     const gapY = isPortrait ? 12 : isShortLandscape ? 8 : isCompact ? 12 : 18;
     const nonCardsH =
-      padTop + toggleBarH + nameBarGap + nameBarH + cardsGapTop + gapY * (rows - 1) + backGap + backH + padBottom;
+      padTop + toggleBarH + nameBarGap + nameBarH + cardsGapTop + gapY * (rows - 1) + padBottom;
     const maxCardH = isPortrait ? 124 : isShortLandscape ? 94 : 138;
     const minCardH = isPortrait ? 96 : 82;
     const fitCardH = Math.floor((viewH - nonCardsH) / rows);
@@ -4115,7 +4101,6 @@ export class TitleScene extends Phaser.Scene {
     const cardsTopBound = nameBarY + nameBarH / 2 + cardsGapTop;
     const cardW = Math.floor((usableW - gapX * (cols - 1)) / cols);
     const startY = cardsTopBound + cardH / 2;
-    const backY = cardsTopBound + rows * cardH + (rows - 1) * gapY + backGap + backH / 2;
 
     const ribbonH = isPortrait ? 26 : isShortLandscape ? 22 : 30;
     const bodyTop = -cardH / 2 + ribbonH;
@@ -4260,8 +4245,6 @@ export class TitleScene extends Phaser.Scene {
       }
     }
 
-    this.addBackButton(centerX, backY, backH, contentContainer, clipBounds);
-
     if (needsScroll) {
       const initialFocusIdx =
         this.themeFocusRow === 'gender'
@@ -4358,6 +4341,9 @@ export class TitleScene extends Phaser.Scene {
       this.devStatusText = undefined;
       this.devModalButtons = [];
       return;
+    }
+    if (queueCelebrationSprites(this) && !this.load.isLoading()) {
+      this.load.start();
     }
     this.rebuildDevModal(false);
   }
@@ -4829,9 +4815,10 @@ export class TitleScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
     this.bgTile.tilePositionX += dt * 16;
+    const frameScale = dt * 60;
     for (let idx = 0; idx < this.floatingGems.length; idx++) {
       const gem = this.floatingGems[idx];
-      gem.y += Math.sin(time * 0.0025 + idx * 1.6) * 0.25;
+      gem.y += Math.sin(time * 0.0025 + idx * 1.6) * 0.25 * frameScale;
       gem.rotation = Math.sin(time * 0.002 + idx) * 0.14;
     }
   }

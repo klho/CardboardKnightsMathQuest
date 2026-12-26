@@ -1,6 +1,138 @@
 import type Phaser from 'phaser';
 import { getThemeSkinDef, type ThemeSkinId } from '../data/themes';
 
+const THEME_BG_URLS: Record<ThemeSkinId, string> = {
+  knight: 'assets/backgrounds/castle_hall.png',
+  ninja: 'assets/backgrounds/theme_ninja.png',
+  wizard: 'assets/backgrounds/theme_wizard.png',
+  space: 'assets/backgrounds/theme_space.png',
+  diver: 'assets/backgrounds/theme_diver.png',
+  pirate: 'assets/backgrounds/theme_pirate.png',
+};
+
+const THEME_DOOR_URLS: Record<ThemeSkinId, string> = {
+  knight: 'assets/sprites/door_sheet_2x1.png',
+  ninja: 'assets/sprites/door_theme_ninja_2x1.png',
+  wizard: 'assets/sprites/door_theme_wizard_2x1.png',
+  space: 'assets/sprites/door_theme_space_2x1.png',
+  diver: 'assets/sprites/door_theme_diver_2x1.png',
+  pirate: 'assets/sprites/door_theme_pirate_2x1.png',
+};
+
+const COLLECTIBLE_ART_IMAGES: readonly [string, string][] = [
+  ['trophy_base_squire', 'assets/sprites/trophy_base_squire.png'],
+  ['trophy_base_knight', 'assets/sprites/trophy_base_knight.png'],
+  ['trophy_base_champion', 'assets/sprites/trophy_base_champion.png'],
+  ['world_art_0', 'assets/sprites/collectible_world_ninja.png'],
+  ['world_art_1', 'assets/sprites/collectible_world_wizard.png'],
+  ['world_art_2', 'assets/sprites/collectible_world_space.png'],
+  ['world_art_3', 'assets/sprites/collectible_world_diver.png'],
+  ['world_art_4', 'assets/sprites/collectible_world_pirate.png'],
+  ['world_art_5', 'assets/sprites/collectible_speed_bolt.png'],
+  ['world_art_6', 'assets/sprites/collectible_ending_banquet.png'],
+  ['world_art_7', 'assets/sprites/collectible_ending_observatory.png'],
+  ['world_art_8', 'assets/sprites/collectible_ending_parade.png'],
+];
+
+const MASTERY_ART_IMAGES: readonly [string, string][] = [
+  ['mastery_art_explorer', 'assets/sprites/mastery_explorer.png'],
+  ['mastery_art_flawless', 'assets/sprites/mastery_flawless.png'],
+  ['mastery_art_boss', 'assets/sprites/mastery_boss.png'],
+  ['mastery_art_collector', 'assets/sprites/mastery_collector.png'],
+];
+
+const CELEBRATION_IMAGES: readonly [string, string][] = [
+  ['dragon_static', 'assets/dragon_idle.png'],
+  ['fx_celeb_unicorn', 'assets/sprites/celeb_unicorn.png'],
+  ['fx_celeb_dragon', 'assets/sprites/celeb_dragon.png'],
+  ['fx_celeb_clown', 'assets/sprites/celeb_clown.png'],
+  ['fx_celeb_chest_closed', 'assets/sprites/celeb_chest_closed.png'],
+  ['fx_celeb_chest_open', 'assets/sprites/celeb_chest_open.png'],
+  ['fx_celeb_coin', 'assets/sprites/celeb_coin.png'],
+  ['fx_celeb_gem_ruby', 'assets/sprites/celeb_gem_ruby.png'],
+  ['fx_celeb_gem_sapphire', 'assets/sprites/celeb_gem_sapphire.png'],
+  ['fx_celeb_gem_emerald', 'assets/sprites/celeb_gem_emerald.png'],
+  ['fx_celeb_gem_amethyst', 'assets/sprites/celeb_gem_amethyst.png'],
+];
+
+export function queueThemeBgAsset(scene: Phaser.Scene, themeId: ThemeSkinId): boolean {
+  const key = getThemeSkinDef(themeId).bgTextureKey;
+  if (scene.textures.exists(key)) return false;
+  scene.load.image(key, THEME_BG_URLS[themeId] ?? THEME_BG_URLS.knight);
+  return true;
+}
+
+export function queueThemeDoorAsset(scene: Phaser.Scene, themeId: ThemeSkinId): boolean {
+  let queued = false;
+  if (!scene.textures.exists('door_sheet')) {
+    scene.load.spritesheet('door_sheet', THEME_DOOR_URLS.knight, {
+      frameWidth: 512,
+      frameHeight: 512,
+    });
+    queued = true;
+  }
+  const key = getThemeSkinDef(themeId).doorTextureKey;
+  if (!scene.textures.exists(key) && key !== 'door_sheet') {
+    scene.load.spritesheet(key, THEME_DOOR_URLS[themeId], {
+      frameWidth: 512,
+      frameHeight: 512,
+    });
+    queued = true;
+  }
+  return queued;
+}
+
+export function queueCollectibleArtAssets(scene: Phaser.Scene): boolean {
+  let queued = false;
+  if (!scene.textures.exists('collectibles_speed')) {
+    scene.load.spritesheet('collectibles_speed', 'assets/sprites/collectibles_speed_4x1.png', {
+      frameWidth: 512,
+      frameHeight: 512,
+    });
+    queued = true;
+  }
+  if (!scene.textures.exists('collectibles_speed_bonus')) {
+    scene.load.spritesheet(
+      'collectibles_speed_bonus',
+      'assets/sprites/collectibles_speed_bonus_2x1.png',
+      {
+        frameWidth: 512,
+        frameHeight: 512,
+      },
+    );
+    queued = true;
+  }
+  for (const [key, url] of COLLECTIBLE_ART_IMAGES) {
+    if (!scene.textures.exists(key)) {
+      scene.load.image(key, url);
+      queued = true;
+    }
+  }
+  return queued;
+}
+
+export function queueMasteryArtAssets(scene: Phaser.Scene): boolean {
+  let queued = false;
+  for (const [key, url] of MASTERY_ART_IMAGES) {
+    if (!scene.textures.exists(key)) {
+      scene.load.image(key, url);
+      queued = true;
+    }
+  }
+  return queued;
+}
+
+export function queueCelebrationSprites(scene: Phaser.Scene): boolean {
+  let queued = false;
+  for (const [key, url] of CELEBRATION_IMAGES) {
+    if (!scene.textures.exists(key)) {
+      scene.load.image(key, url);
+      queued = true;
+    }
+  }
+  return queued;
+}
+
 export function getThemeBgKey(scene: Phaser.Scene, themeId: ThemeSkinId): string {
   const key = getThemeSkinDef(themeId).bgTextureKey;
   return scene.textures.exists(key) ? key : 'bg_castle';
@@ -12,22 +144,29 @@ export function getThemeDoorKey(scene: Phaser.Scene, themeId: ThemeSkinId): stri
 }
 
 /**
- * Generates packed 512x512 collectible & ranked trophy spritesheets (`collectibles_worlds`,
+ * Generates packed 256x256 collectible & ranked trophy spritesheets (`collectibles_worlds`,
  * `collectibles_grades`, and `collectibles_skill_ranks`) from the loaded storybook raster art
- * so TreasureRoomScene and EndingScene render them at uniform scale and silhouette.
+ * so TreasureRoomScene and EndingScene render them at uniform scale and silhouette while
+ * keeping Canvas/VRAM usage lean (~75% smaller than 512x512 sheets).
  */
 export function ensureWorldCollectibleTextures(scene: Phaser.Scene): void {
-  const fw = 512;
-  const fh = 512;
+  const fw = 256;
+  const fh = 256;
+  const virtualSize = 512;
+  const drawScale = fw / virtualSize;
   const ink = '#4a2c18';
 
   const key = 'collectibles_worlds';
   if (!scene.textures.exists(key)) {
     const count = 9;
-    const tex = scene.textures.createCanvas(key, fw * count, fh);
+    const cols = 3;
+    const rows = Math.ceil(count / cols);
+    const tex = scene.textures.createCanvas(key, fw * cols, fh * rows);
     if (tex) {
       const ctx = tex.getContext();
-      ctx.clearRect(0, 0, fw * count, fh);
+      ctx.clearRect(0, 0, fw * cols, fh * rows);
+      ctx.save();
+      ctx.scale(drawScale, drawScale);
 
       // Composite hand-painted storybook keepsake illustrations for frames 0..8
       for (let i = 0; i < count; i++) {
@@ -45,18 +184,23 @@ export function ensureWorldCollectibleTextures(scene: Phaser.Scene): void {
         const sc = Math.min(maxW / srcW, maxH / srcH);
         const dw = srcW * sc;
         const dh = srcH * sc;
+        const c = i % cols;
+        const r = Math.floor(i / cols);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         // Center artwork vertically around y = 372 (matching collectibles_tower/speed visual center ~380)
         const drawY = Math.min(496 - dh, Math.round(372 - dh / 2));
-        ctx.drawImage(img, i * fw + (fw - dw) / 2, drawY, dw, dh);
+        ctx.drawImage(img, c * virtualSize + (virtualSize - dw) / 2, r * virtualSize + drawY, dw, dh);
         ctx.restore();
       }
 
+      ctx.restore();
       tex.refresh();
       for (let i = 0; i < count; i++) {
-        tex.add(i, 0, i * fw, 0, fw, fh);
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        tex.add(i, 0, c * fw, r * fh, fw, fh);
       }
     }
   }
@@ -171,7 +315,7 @@ export function ensureWorldCollectibleTextures(scene: Phaser.Scene): void {
   };
 
   // Generate 27 Tower Climb Grade + Difficulty Trophy sprites (`collectibles_grades`: 9 grades × 3 ranks)
-  // Packed in a 6-column × 5-row grid (3072 × 2560) to stay well within 4096×4096 WebGL texture limits.
+  // Packed in a 6-column × 5-row grid (1536 × 1280) to keep Canvas/VRAM footprint lean.
   const gradeKey = 'collectibles_grades';
   if (!scene.textures.exists(gradeKey)) {
     const gradeSpecs = [
@@ -194,14 +338,26 @@ export function ensureWorldCollectibleTextures(scene: Phaser.Scene): void {
     if (gTex) {
       const gCtx = gTex.getContext();
       gCtx.clearRect(0, 0, fw * gCols, fh * gRows);
+      gCtx.save();
+      gCtx.scale(drawScale, drawScale);
       for (let r = 0; r < gRanks; r++) {
         gradeSpecs.forEach((spec, gIdx) => {
           const frameIdx = r * gradesPerRank + gIdx;
           const gc = frameIdx % gCols;
           const gr = Math.floor(frameIdx / gCols);
-          drawRankedTrophy(gCtx, gc * fw + 256, gr * fh + 346, spec.label, spec.cup, spec.hi, spec.dark, r);
+          drawRankedTrophy(
+            gCtx,
+            gc * virtualSize + 256,
+            gr * virtualSize + 346,
+            spec.label,
+            spec.cup,
+            spec.hi,
+            spec.dark,
+            r,
+          );
         });
       }
+      gCtx.restore();
       gTex.refresh();
       for (let frameIdx = 0; frameIdx < gTotalFrames; frameIdx++) {
         const gc = frameIdx % gCols;
@@ -212,7 +368,7 @@ export function ensureWorldCollectibleTextures(scene: Phaser.Scene): void {
   }
 
   // Generate 45 Skill Floor Type + Difficulty Trophy sprites (`collectibles_skill_ranks`: 15 skills × 3 ranks)
-  // Packed in an 8-column × 6-row grid (4096 × 3072) to stay within 4096×4096 WebGL texture limits.
+  // Packed in an 8-column × 6-row grid (2048 × 1536) to keep Canvas/VRAM footprint lean.
   const skillRankKey = 'collectibles_skill_ranks';
   if (!scene.textures.exists(skillRankKey)) {
     const skillSpecs = [
@@ -241,14 +397,26 @@ export function ensureWorldCollectibleTextures(scene: Phaser.Scene): void {
     if (sTex) {
       const sCtx = sTex.getContext();
       sCtx.clearRect(0, 0, fw * packCols, fh * packRows);
+      sCtx.save();
+      sCtx.scale(drawScale, drawScale);
       for (let r = 0; r < rankCount; r++) {
         skillSpecs.forEach((spec, sIdx) => {
           const frameIdx = r * skillsPerRank + sIdx;
           const gc = frameIdx % packCols;
           const gr = Math.floor(frameIdx / packCols);
-          drawRankedTrophy(sCtx, gc * fw + 256, gr * fh + 346, spec.label, spec.cup, spec.hi, spec.dark, r);
+          drawRankedTrophy(
+            sCtx,
+            gc * virtualSize + 256,
+            gr * virtualSize + 346,
+            spec.label,
+            spec.cup,
+            spec.hi,
+            spec.dark,
+            r,
+          );
         });
       }
+      sCtx.restore();
       sTex.refresh();
       for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
         const gc = frameIdx % packCols;

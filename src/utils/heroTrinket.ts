@@ -119,6 +119,16 @@ class HeroTrinketFollower {
   private lastTapAt = -9999;
   private onPostUpdateBound: (time: number, delta: number) => void;
   private onDestroyBound: () => void;
+  private readonly worldMatrix = new Phaser.GameObjects.Components.TransformMatrix();
+  private readonly targetBuf = {
+    x: 0,
+    y: 0,
+    scale: 1,
+    depth: 0,
+    visible: false,
+    alpha: 1,
+    heroScale: 1,
+  };
 
   constructor(
     scene: Phaser.Scene,
@@ -337,16 +347,8 @@ class HeroTrinketFollower {
     this.glow.setFillStyle(glowColor, this.trinketId === 'trinket_halo_crown' ? 0.32 : 0.24);
   }
 
-  private computeTarget(time: number): {
-    x: number;
-    y: number;
-    scale: number;
-    depth: number;
-    visible: boolean;
-    alpha: number;
-    heroScale: number;
-  } {
-    const mat = this.hero.getWorldTransformMatrix();
+  private computeTarget(time: number): typeof this.targetBuf {
+    const mat = this.hero.getWorldTransformMatrix(this.worldMatrix);
     const worldX = mat.tx;
     const worldY = mat.ty;
     const scaleX = Math.hypot(mat.a, mat.b) || 1;
@@ -368,36 +370,32 @@ class HeroTrinketFollower {
     // Hero sprite frame height is ~256px (with character ~170px tall above feet origin)
     const charH = 172 * heroScale;
     const t = time * 0.0032 + this.phase;
+    const out = this.targetBuf;
 
     if (this.trinketId === 'trinket_halo_crown') {
       // Hovering glowing crown right above the hero's head!
-      return {
-        x: worldX + Math.sin(t * 0.9) * 2.5 * heroScale,
-        y: worldY - charH * 1.07 + Math.sin(t * 1.6) * 3.5 * heroScale,
-        scale: baseScale * heroScale,
-        depth: baseDepth,
-        visible: isVis,
-        alpha,
-        heroScale,
-      };
+      out.x = worldX + Math.sin(t * 0.9) * 2.5 * heroScale;
+      out.y = worldY - charH * 1.07 + Math.sin(t * 1.6) * 3.5 * heroScale;
+    } else {
+      // Floating pet/companion orbiting playfully near hero's upper-back / shoulder
+      out.x = worldX - 60 * heroScale + Math.cos(t * 0.85) * 8 * heroScale;
+      out.y = worldY - charH * 0.78 + Math.sin(t * 1.35) * 9 * heroScale;
     }
-
-    // Floating pet/companion orbiting playfully near hero's upper-back / shoulder
-    const orbitX = -60 * heroScale + Math.cos(t * 0.85) * 8 * heroScale;
-    const orbitY = -charH * 0.78 + Math.sin(t * 1.35) * 9 * heroScale;
-    return {
-      x: worldX + orbitX,
-      y: worldY + orbitY,
-      scale: baseScale * heroScale,
-      depth: baseDepth,
-      visible: isVis,
-      alpha,
-      heroScale,
-    };
+    out.scale = baseScale * heroScale;
+    out.depth = baseDepth;
+    out.visible = isVis;
+    out.alpha = alpha;
+    out.heroScale = heroScale;
+    return out;
   }
 
   private syncImmediate(): void {
     if (this.destroyed || !this.hero?.active) return;
+    if (this.trinketId === 'trinket_none') {
+      this.icon.setVisible(false);
+      this.glow.setVisible(false);
+      return;
+    }
     const target = this.computeTarget(this.scene.time?.now ?? 0);
     this.curX = target.x;
     this.curY = target.y;
@@ -405,18 +403,7 @@ class HeroTrinketFollower {
     this.applyTransform(target, this.scene.time?.now ?? 0);
   }
 
-  private applyTransform(
-    target: {
-      x: number;
-      y: number;
-      scale: number;
-      depth: number;
-      visible: boolean;
-      alpha: number;
-      heroScale: number;
-    },
-    time: number,
-  ): void {
+  private applyTransform(target: typeof this.targetBuf, time: number): void {
     this.icon.setVisible(target.visible);
     this.glow.setVisible(target.visible);
     if (!target.visible) return;
@@ -472,6 +459,9 @@ class HeroTrinketFollower {
   private update(time: number, delta: number): void {
     if (this.destroyed || !this.hero?.active) {
       this.destroy();
+      return;
+    }
+    if (this.trinketId === 'trinket_none') {
       return;
     }
     if (this.reactDurationMs > 0 && this.reactTimeMs < this.reactDurationMs) {

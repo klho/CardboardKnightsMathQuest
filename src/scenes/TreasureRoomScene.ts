@@ -32,7 +32,10 @@ import {
 } from '../utils/knightAppearance';
 import { triggerHeroPetReaction } from '../utils/heroTrinket';
 import { createPerfectGoldFrame, createPerfectGoldSparkles } from '../utils/stickerArt';
-import { ensureWorldCollectibleTextures } from '../utils/themeWorldTextures';
+import {
+  ensureWorldCollectibleTextures,
+  queueCollectibleArtAssets,
+} from '../utils/themeWorldTextures';
 
 type RoomTab = 'collection' | 'shop' | 'leaderboard';
 type CollectionGroup = 'keepsakes' | 'tower_grades' | 'skill_ranks';
@@ -301,6 +304,7 @@ export class TreasureRoomScene extends Phaser.Scene {
 
   preload(): void {
     queueThemeHeroPacks(this, getActiveTheme());
+    queueCollectibleArtAssets(this);
     if (!this.textures.exists('bg_treasure_room')) {
       this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
     }
@@ -560,10 +564,11 @@ export class TreasureRoomScene extends Phaser.Scene {
     const topY = isShortLandscape ? 22 : Math.max(24, h * 0.05);
     const pillH = isShortLandscape ? 32 : 36;
 
-    // Top-right Fullscreen, Mute, & Back buttons
+    // Top-right Fullscreen & Mute buttons
     const fsW = useIconMute ? 38 : 40;
     const muteW = useIconMute ? 40 : 114;
     const topGap = useIconMute ? 6 : 10;
+    const leftMargin = isPortrait ? 12 : 16;
     const rightMargin = isPortrait ? 12 : 16;
     const fsX = w - rightMargin - fsW / 2;
     const muteX = fsX - fsW / 2 - topGap - muteW / 2;
@@ -600,9 +605,9 @@ export class TreasureRoomScene extends Phaser.Scene {
       ),
     );
 
-    // Back button
+    // Top-left Back button
     const backW = useIconMute ? 82 : 124;
-    const backX = muteX - muteW / 2 - topGap - backW / 2;
+    const backX = leftMargin + backW / 2;
     const backC = this.add.container(backX, topY);
 
     const backBg = this.add.graphics();
@@ -629,10 +634,9 @@ export class TreasureRoomScene extends Phaser.Scene {
     );
     this.uiRoot.add(backC);
 
-    // Title Banner
+    // Title Banner (centered cleanly between top-left Back and top-right Mute/Fullscreen on landscape)
     const titleY = isPortrait ? topY + 38 : isShortLandscape ? topY + 1 : topY + 4;
     const titleSize = isPortrait ? 24 : isShortLandscape ? 21 : isCompact ? 24 : 32;
-    const titleX = isPortrait ? w / 2 : Math.max(200, w * 0.24);
     const titleCopy =
       this.activeTab === 'leaderboard'
         ? 'Single-Run Hall of Fame'
@@ -640,7 +644,7 @@ export class TreasureRoomScene extends Phaser.Scene {
           ? 'Pet & Trinket Shop'
           : 'Royal Treasure Room';
     const titleTxt = this.add
-      .text(titleX, titleY, titleCopy, {
+      .text(w / 2, titleY, titleCopy, {
         fontFamily: '"Lilita One", sans-serif',
         fontSize: `${titleSize}px`,
         color: '#fff4c2',
@@ -648,6 +652,20 @@ export class TreasureRoomScene extends Phaser.Scene {
         strokeThickness: 6,
       })
       .setOrigin(0.5);
+    if (!isPortrait) {
+      const titleMinX = leftMargin + backW + 14;
+      const titleMaxX = muteX - muteW / 2 - 14;
+      const availTitleW = Math.max(120, titleMaxX - titleMinX);
+      if (titleTxt.width > availTitleW) {
+        titleTxt.setScale(availTitleW / titleTxt.width);
+      }
+      const halfW = titleTxt.displayWidth / 2;
+      if (w / 2 - halfW < titleMinX || w / 2 + halfW > titleMaxX) {
+        titleTxt.setX((titleMinX + titleMaxX) / 2);
+      }
+    } else if (titleTxt.width > w - 24) {
+      titleTxt.setScale((w - 24) / titleTxt.width);
+    }
     this.uiRoot.add(titleTxt);
 
     // --- 4-TAB BAR + STARRY GEM WALLET ---
@@ -1630,6 +1648,15 @@ export class TreasureRoomScene extends Phaser.Scene {
     const vp = this.shopViewport;
     if (!vp) return;
     vp.contentContainer.y = -vp.scrollY;
+    const visTop = vp.scrollY - 24;
+    const visBot = vp.scrollY + vp.height + 24;
+    for (let idx = 0; idx < this.shopSlots.length; idx++) {
+      const slot = this.shopSlots[idx];
+      const rect = vp.itemRects.get(idx);
+      if (slot && rect) {
+        slot.container.setVisible(rect.bottom >= visTop && rect.top <= visBot);
+      }
+    }
     if (vp.scrollbarGfx && vp.maxScrollY > 0) {
       const sb = vp.scrollbarGfx;
       sb.clear();
@@ -1956,21 +1983,21 @@ export class TreasureRoomScene extends Phaser.Scene {
     boxSize: number,
     fillRatio = 0.8,
   ): { originY: number; scale: number } {
-    // Each 512x512 collectible frame places its artwork in the lower half; match each sheet's
-    // true visual center & content height so all items align cleanly in slots and the detail plaque.
+    // Generated sheets use 256x256 frames (half of 512x512 PNG sheets) with identical relative layout;
+    // match each sheet's true visual center & content height so all items align cleanly in slots and the detail plaque.
     if (
       textureKey === 'collectibles_grades' ||
       textureKey === 'collectibles_skill_ranks'
     ) {
       return {
         originY: 0.70,
-        scale: (boxSize * (fillRatio * 1.04)) / 296,
+        scale: (boxSize * (fillRatio * 1.04)) / 148,
       };
     }
     if (textureKey === 'collectibles_worlds') {
       return {
         originY: 0.725,
-        scale: (boxSize * fillRatio) / 266,
+        scale: (boxSize * fillRatio) / 133,
       };
     }
     return {
@@ -4180,7 +4207,7 @@ export class TreasureRoomScene extends Phaser.Scene {
       const t = time * 0.0035;
       for (let idx = 0; idx < this.shopSlots.length; idx++) {
         const slot = this.shopSlots[idx];
-        if (slot) {
+        if (slot && slot.container.visible) {
           const amp = idx === this.selectedIdx ? 3.0 : 1.2;
           slot.icon.y = slot.baseIconY + Math.sin(t + idx * 0.8) * amp;
         }

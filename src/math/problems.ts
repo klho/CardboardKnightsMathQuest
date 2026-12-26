@@ -379,7 +379,7 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
   },
 ] as const;
 
-export interface DifficultyInfo {
+interface DifficultyInfo {
   id: DifficultyId;
   name: string;
   shortLabel: string;

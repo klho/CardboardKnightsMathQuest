@@ -15,7 +15,11 @@ import {
   ensureStickerTextures,
   getStickerTextureKey,
 } from '../utils/stickerArt';
-import { ensureWorldCollectibleTextures } from '../utils/themeWorldTextures';
+import {
+  ensureWorldCollectibleTextures,
+  queueCollectibleArtAssets,
+  queueMasteryArtAssets,
+} from '../utils/themeWorldTextures';
 
 interface EndingSceneData {
   mode: GameMode;
@@ -134,6 +138,12 @@ export class EndingScene extends Phaser.Scene {
 
   preload(): void {
     queueThemeHeroPacks(this, getActiveTheme());
+    if (this.dataIn.awardedCollectibles.length > 0) {
+      queueCollectibleArtAssets(this);
+    }
+    if (this.dataIn.newlyUnlockedMasteryStickers.length > 0) {
+      queueMasteryArtAssets(this);
+    }
 
     const ending = this.dataIn.endingType;
     const bgKey = ending ? ENDING_COPY[ending].bg : 'bg_garden';
@@ -148,13 +158,23 @@ export class EndingScene extends Phaser.Scene {
     if (!this.textures.exists(bgKey) && bgUrls[bgKey]) {
       this.load.image(bgKey, bgUrls[bgKey]);
     }
-    if (ending === 'dragon' && !this.anims.exists('dragon_sleep')) {
-      if (this.cache.json.exists('dragon_sleep_pack')) {
-        this.cache.json.remove('dragon_sleep_pack');
+    if (ending === 'dragon') {
+      if (!this.textures.exists('dragon_static')) {
+        this.load.image('dragon_static', 'assets/dragon_idle.png');
       }
-      this.load.pack('dragon_sleep_pack', 'assets/dragon_sleep/pack.json');
-    } else if (ending === 'treasure' && !this.textures.exists('ending_treasure_chest')) {
-      this.load.image('ending_treasure_chest', 'assets/sprites/ending_treasure_chest.png');
+      if (!this.anims.exists('dragon_sleep')) {
+        if (this.cache.json.exists('dragon_sleep_pack')) {
+          this.cache.json.remove('dragon_sleep_pack');
+        }
+        this.load.pack('dragon_sleep_pack', 'assets/dragon_sleep/pack.json');
+      }
+    } else if (ending === 'treasure') {
+      if (!this.textures.exists('ending_treasure_chest')) {
+        this.load.image('ending_treasure_chest', 'assets/sprites/ending_treasure_chest.png');
+      }
+      if (!this.textures.exists('fx_celeb_chest_open')) {
+        this.load.image('fx_celeb_chest_open', 'assets/sprites/celeb_chest_open.png');
+      }
     } else if (ending === 'observatory' && !this.textures.exists('ending_observatory_telescope')) {
       this.load.image('ending_observatory_telescope', 'assets/sprites/ending_observatory_telescope.png');
     }
@@ -974,7 +994,12 @@ export class EndingScene extends Phaser.Scene {
           this.uiRoot.add(goldFrame);
         }
 
-        const iconScale = (isPerfectRun ? (isPortrait ? 46 : 52) : isPortrait ? 52 : 60) / 256;
+        const isHalfResSheet =
+          def.textureKey === 'collectibles_worlds' ||
+          def.textureKey === 'collectibles_grades' ||
+          def.textureKey === 'collectibles_skill_ranks';
+        const iconScale =
+          (isPerfectRun ? (isPortrait ? 46 : 52) : isPortrait ? 52 : 60) / (isHalfResSheet ? 128 : 256);
         const icon = this.add
           .image(ix, isPerfectRun ? iy - 1 : iy - 4, def.textureKey, def.frame)
           .setOrigin(0.5, 0.76)

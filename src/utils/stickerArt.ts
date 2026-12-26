@@ -1032,15 +1032,29 @@ const MASTERY_RASTER_KEYS: Partial<Record<StickerId, string>> = {
  */
 export function ensureStickerTextures(scene: Phaser.Scene): void {
   const size = 128;
+  let artCanvas: HTMLCanvasElement | null = null;
+  let artCtx: CanvasRenderingContext2D | null = null;
+  let silCanvas: HTMLCanvasElement | null = null;
+  let silCtx: CanvasRenderingContext2D | null = null;
+
   for (const def of STICKERS) {
     const key = getStickerTextureKey(def.id);
     if (scene.textures.exists(key)) continue;
 
-    // 1. Draw sticker artwork onto an offscreen canvas (using hand-painted raster art when available)
-    const artCanvas = document.createElement('canvas');
-    artCanvas.width = size;
-    artCanvas.height = size;
-    const artCtx = artCanvas.getContext('2d')!;
+    if (!artCanvas || !artCtx || !silCanvas || !silCtx) {
+      artCanvas = document.createElement('canvas');
+      artCanvas.width = size;
+      artCanvas.height = size;
+      artCtx = artCanvas.getContext('2d')!;
+      silCanvas = document.createElement('canvas');
+      silCanvas.width = size;
+      silCanvas.height = size;
+      silCtx = silCanvas.getContext('2d')!;
+    }
+
+    // 1. Draw sticker artwork onto reusable offscreen canvas (using hand-painted raster art when available)
+    artCtx.globalCompositeOperation = 'source-over';
+    artCtx.clearRect(0, 0, size, size);
     const rasterKey = MASTERY_RASTER_KEYS[def.id];
     const rasterImg =
       rasterKey && scene.textures.exists(rasterKey)
@@ -1069,18 +1083,16 @@ export function ensureStickerTextures(scene: Phaser.Scene): void {
 
     // Mastery Stickers get an outer golden foil halo behind the white vinyl cut
     if (def.isMastery) {
-      const goldCanvas = document.createElement('canvas');
-      goldCanvas.width = size;
-      goldCanvas.height = size;
-      const gCtx = goldCanvas.getContext('2d')!;
-      gCtx.drawImage(artCanvas, 0, 0);
-      gCtx.globalCompositeOperation = 'source-in';
-      const goldGrad = gCtx.createLinearGradient(0, 0, size, size);
+      silCtx.globalCompositeOperation = 'source-over';
+      silCtx.clearRect(0, 0, size, size);
+      silCtx.drawImage(artCanvas, 0, 0);
+      silCtx.globalCompositeOperation = 'source-in';
+      const goldGrad = silCtx.createLinearGradient(0, 0, size, size);
       goldGrad.addColorStop(0, '#fff59d');
       goldGrad.addColorStop(0.45, '#ffca28');
       goldGrad.addColorStop(1, '#ff8f00');
-      gCtx.fillStyle = goldGrad;
-      gCtx.fillRect(0, 0, size, size);
+      silCtx.fillStyle = goldGrad;
+      silCtx.fillRect(0, 0, size, size);
 
       ctx.save();
       ctx.shadowColor = 'rgba(255, 193, 7, 0.65)';
@@ -1089,20 +1101,18 @@ export function ensureStickerTextures(scene: Phaser.Scene): void {
       const goldR = 8;
       for (let i = 0; i < 16; i++) {
         const a = (i * Math.PI * 2) / 16;
-        ctx.drawImage(goldCanvas, Math.cos(a) * goldR, Math.sin(a) * goldR);
+        ctx.drawImage(silCanvas, Math.cos(a) * goldR, Math.sin(a) * goldR);
       }
       ctx.restore();
     }
 
     // White vinyl border by stamping silhouette in 12 directions around artwork
-    const whiteCanvas = document.createElement('canvas');
-    whiteCanvas.width = size;
-    whiteCanvas.height = size;
-    const wCtx = whiteCanvas.getContext('2d')!;
-    wCtx.drawImage(artCanvas, 0, 0);
-    wCtx.globalCompositeOperation = 'source-in';
-    wCtx.fillStyle = def.isMastery ? '#fffbe6' : '#fffdf7';
-    wCtx.fillRect(0, 0, size, size);
+    silCtx.globalCompositeOperation = 'source-over';
+    silCtx.clearRect(0, 0, size, size);
+    silCtx.drawImage(artCanvas, 0, 0);
+    silCtx.globalCompositeOperation = 'source-in';
+    silCtx.fillStyle = def.isMastery ? '#fffbe6' : '#fffdf7';
+    silCtx.fillRect(0, 0, size, size);
 
     ctx.save();
     ctx.shadowColor = def.isMastery ? 'rgba(109, 59, 20, 0.4)' : 'rgba(26, 16, 40, 0.35)';
@@ -1111,7 +1121,7 @@ export function ensureStickerTextures(scene: Phaser.Scene): void {
     const borderR = 5;
     for (let i = 0; i < 12; i++) {
       const a = (i * Math.PI * 2) / 12;
-      ctx.drawImage(whiteCanvas, Math.cos(a) * borderR, Math.sin(a) * borderR);
+      ctx.drawImage(silCanvas, Math.cos(a) * borderR, Math.sin(a) * borderR);
     }
     ctx.restore();
 

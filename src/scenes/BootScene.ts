@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { gameAudio } from '../services/audio';
 import { getActiveTheme, hydrateSave } from '../services/storage';
 import { ensureCosmeticIcons, queueThemeHeroPacks } from '../utils/knightAppearance';
+import { queueThemeBgAsset } from '../utils/themeWorldTextures';
 
 const ANIM_PACKS = [
   'knight_idle',
@@ -51,73 +52,29 @@ export class BootScene extends Phaser.Scene {
 
     this.load.maxParallelDownloads = 64;
 
-    // Backgrounds (Classic Castle + 5 storybook Theme Worlds; Ending & Treasure Room backdrops lazy-load per scene)
+    // Classic Castle fallback + active saved Theme World backdrop (inactive worlds, doors,
+    // trophy/mastery art, and celebration sprites lazy-load on demand per scene)
+    const activeTheme = getActiveTheme();
     this.load.image('bg_castle', 'assets/backgrounds/castle_hall.png');
-    this.load.image('bg_theme_ninja', 'assets/backgrounds/theme_ninja.png');
-    this.load.image('bg_theme_wizard', 'assets/backgrounds/theme_wizard.png');
-    this.load.image('bg_theme_space', 'assets/backgrounds/theme_space.png');
-    this.load.image('bg_theme_diver', 'assets/backgrounds/theme_diver.png');
-    this.load.image('bg_theme_pirate', 'assets/backgrounds/theme_pirate.png');
+    if (activeTheme !== 'knight') {
+      queueThemeBgAsset(this, activeTheme);
+    }
 
-    // Props & fallback static sprites (Classic + 5 storybook Theme Doors)
-    this.load.spritesheet('door_sheet', 'assets/sprites/door_sheet_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('door_theme_ninja', 'assets/sprites/door_theme_ninja_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('door_theme_wizard', 'assets/sprites/door_theme_wizard_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('door_theme_space', 'assets/sprites/door_theme_space_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('door_theme_diver', 'assets/sprites/door_theme_diver_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('door_theme_pirate', 'assets/sprites/door_theme_pirate_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
+    // Core TitleScene chest icon & fallback static sprites
     this.load.spritesheet('collectibles_tower', 'assets/sprites/collectibles_tower_4x1.png', {
       frameWidth: 512,
       frameHeight: 512,
     });
-    this.load.spritesheet('collectibles_speed', 'assets/sprites/collectibles_speed_4x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('collectibles_speed_bonus', 'assets/sprites/collectibles_speed_bonus_2x1.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
     this.load.image('knight_static', 'assets/knight_idle.png');
-    this.load.image('hero_ninja_static', 'assets/hero_ninja_idle.png');
-    this.load.image('hero_wizard_static', 'assets/hero_wizard_idle.png');
-    this.load.image('hero_space_static', 'assets/hero_space_idle.png');
-    this.load.image('hero_diver_static', 'assets/hero_diver_idle.png');
-    this.load.image('hero_pirate_static', 'assets/hero_pirate_idle.png');
-    this.load.image('hero_girl_knight_static', 'assets/hero_girl_knight_idle.png');
-    this.load.image('hero_girl_ninja_static', 'assets/hero_girl_ninja_idle.png');
-    this.load.image('hero_girl_wizard_static', 'assets/hero_girl_wizard_idle.png');
-    this.load.image('hero_girl_space_static', 'assets/hero_girl_space_idle.png');
-    this.load.image('hero_girl_diver_static', 'assets/hero_girl_diver_idle.png');
-    this.load.image('hero_girl_pirate_static', 'assets/hero_girl_pirate_idle.png');
     this.load.image('gargoyle_static', 'assets/gargoyle_idle.png');
-    this.load.image('dragon_static', 'assets/dragon_idle.png');
 
-    // Load core animation packs + the active saved Theme Skin & Hero Gender's packs (others load on-demand)
+    // Load core animation packs + the active saved Theme Skin & Hero Gender's packs/static sprite
     for (const anim of ANIM_PACKS) {
       this.load.pack(`${anim}_pack`, `assets/${anim}/pack.json`);
     }
-    queueThemeHeroPacks(this, getActiveTheme());
+    queueThemeHeroPacks(this, activeTheme);
 
-    // Hand-drawn storybook watercolor sprites for Pet & Trinket Shop (128x128)
+    // Hand-drawn storybook watercolor sprites for Pet & Trinket companions (128x128)
     this.load.image('cosmetic_icon_trinket_barnaby_owl', 'assets/sprites/trinket_barnaby_owl.png');
     this.load.image('cosmetic_icon_trinket_clockwork_pup', 'assets/sprites/trinket_clockwork_pup.png');
     this.load.image('cosmetic_icon_trinket_inky_octopus', 'assets/sprites/trinket_inky_octopus.png');
@@ -130,36 +87,6 @@ export class BootScene extends Phaser.Scene {
     this.load.image('cosmetic_icon_trinket_horseshoe', 'assets/sprites/trinket_horseshoe.png');
     this.load.image('cosmetic_icon_trinket_lantern', 'assets/sprites/trinket_lantern.png');
     this.load.image('cosmetic_icon_trinket_halo_crown', 'assets/sprites/trinket_halo_crown.png');
-
-    // Hand-drawn storybook watercolor sprites for streak celebration animations
-    this.load.image('fx_celeb_unicorn', 'assets/sprites/celeb_unicorn.png');
-    this.load.image('fx_celeb_dragon', 'assets/sprites/celeb_dragon.png');
-    this.load.image('fx_celeb_clown', 'assets/sprites/celeb_clown.png');
-    this.load.image('fx_celeb_chest_closed', 'assets/sprites/celeb_chest_closed.png');
-    this.load.image('fx_celeb_chest_open', 'assets/sprites/celeb_chest_open.png');
-    this.load.image('fx_celeb_coin', 'assets/sprites/celeb_coin.png');
-    this.load.image('fx_celeb_gem_ruby', 'assets/sprites/celeb_gem_ruby.png');
-    this.load.image('fx_celeb_gem_sapphire', 'assets/sprites/celeb_gem_sapphire.png');
-    this.load.image('fx_celeb_gem_emerald', 'assets/sprites/celeb_gem_emerald.png');
-    this.load.image('fx_celeb_gem_amethyst', 'assets/sprites/celeb_gem_amethyst.png');
-
-    // Hand-painted storybook watercolor trophy bases, mastery stickers & world/ending keepsakes
-    this.load.image('trophy_base_squire', 'assets/sprites/trophy_base_squire.png');
-    this.load.image('trophy_base_knight', 'assets/sprites/trophy_base_knight.png');
-    this.load.image('trophy_base_champion', 'assets/sprites/trophy_base_champion.png');
-    this.load.image('mastery_art_explorer', 'assets/sprites/mastery_explorer.png');
-    this.load.image('mastery_art_flawless', 'assets/sprites/mastery_flawless.png');
-    this.load.image('mastery_art_boss', 'assets/sprites/mastery_boss.png');
-    this.load.image('mastery_art_collector', 'assets/sprites/mastery_collector.png');
-    this.load.image('world_art_0', 'assets/sprites/collectible_world_ninja.png');
-    this.load.image('world_art_1', 'assets/sprites/collectible_world_wizard.png');
-    this.load.image('world_art_2', 'assets/sprites/collectible_world_space.png');
-    this.load.image('world_art_3', 'assets/sprites/collectible_world_diver.png');
-    this.load.image('world_art_4', 'assets/sprites/collectible_world_pirate.png');
-    this.load.image('world_art_5', 'assets/sprites/collectible_speed_bolt.png');
-    this.load.image('world_art_6', 'assets/sprites/collectible_ending_banquet.png');
-    this.load.image('world_art_7', 'assets/sprites/collectible_ending_observatory.png');
-    this.load.image('world_art_8', 'assets/sprites/collectible_ending_parade.png');
   }
 
   private createStarGemTexture(): void {

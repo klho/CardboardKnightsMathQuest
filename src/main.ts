@@ -69,9 +69,14 @@ function installTouchMouseDedup(game: Phaser.Game): void {
 
   // Safeguard: if all fingers leave the screen, clear any stale active touch pointers
   // so a missed touchend/touchcancel during a scene transition can never block future mobile taps.
+  let staleTouchTimer: number | null = null;
   const clearStaleTouches = (e: TouchEvent) => {
     if (e.touches.length > 0) return;
-    window.setTimeout(() => {
+    if (staleTouchTimer !== null) {
+      window.clearTimeout(staleTouchTimer);
+    }
+    staleTouchTimer = window.setTimeout(() => {
+      staleTouchTimer = null;
       const ptrs = game.input?.pointers;
       if (!ptrs) return;
       for (let i = 1; i < ptrs.length; i++) {
