@@ -327,10 +327,17 @@ export class TitleScene extends Phaser.Scene {
     this.rebuildUI();
     this.bindInput();
 
+    let lastResizeW = Math.round(this.scale.width);
+    let lastResizeH = Math.round(this.scale.height);
     this.onResizeBound = () => {
       if (!this.scene.isActive()) return;
       const w = this.scale.width;
       const h = this.scale.height;
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      if (rw === lastResizeW && rh === lastResizeH) return;
+      lastResizeW = rw;
+      lastResizeH = rh;
       this.updateBgScale(w, h);
       const v = this.children.getByName('veil') as Phaser.GameObjects.Rectangle | null;
       if (v) v.setSize(w, h);

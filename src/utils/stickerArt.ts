@@ -1030,14 +1030,19 @@ const MASTERY_RASTER_KEYS: Partial<Record<StickerId, string>> = {
  * Generates crisp 128x128 die-cut vinyl sticker textures with a classic white border & soft shadow.
  * Mastery stickers receive an extra-special gleaming golden foil rim & holographic shimmer!
  */
-export function ensureStickerTextures(scene: Phaser.Scene): void {
+export function ensureStickerTextures(
+  scene: Phaser.Scene,
+  onlyIds?: readonly StickerId[],
+): void {
   const size = 128;
   let artCanvas: HTMLCanvasElement | null = null;
   let artCtx: CanvasRenderingContext2D | null = null;
   let silCanvas: HTMLCanvasElement | null = null;
   let silCtx: CanvasRenderingContext2D | null = null;
+  const filterSet = onlyIds ? new Set(onlyIds) : null;
 
   for (const def of STICKERS) {
+    if (filterSet && !filterSet.has(def.id)) continue;
     const key = getStickerTextureKey(def.id);
     if (scene.textures.exists(key)) continue;
 

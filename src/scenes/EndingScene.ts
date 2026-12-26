@@ -16,9 +16,12 @@ import {
   getStickerTextureKey,
 } from '../utils/stickerArt';
 import {
-  ensureWorldCollectibleTextures,
-  queueCollectibleArtAssets,
+  ensureKeepsakeWorldsTexture,
+  ensureSkillRanksTexture,
+  ensureTowerGradesTexture,
+  queueKeepsakeArtAssets,
   queueMasteryArtAssets,
+  queueTrophyBaseArtAssets,
 } from '../utils/themeWorldTextures';
 
 interface EndingSceneData {
@@ -139,7 +142,26 @@ export class EndingScene extends Phaser.Scene {
   preload(): void {
     queueThemeHeroPacks(this, getActiveTheme());
     if (this.dataIn.awardedCollectibles.length > 0) {
-      queueCollectibleArtAssets(this);
+      let needsKeepsakeArt = false;
+      let needsTrophyBaseArt = false;
+      for (const id of this.dataIn.awardedCollectibles) {
+        const tex = COLLECTIBLE_BY_ID[id]?.textureKey;
+        if (
+          tex === 'collectibles_speed' ||
+          tex === 'collectibles_speed_bonus' ||
+          tex === 'collectibles_worlds'
+        ) {
+          needsKeepsakeArt = true;
+        } else if (tex === 'collectibles_grades' || tex === 'collectibles_skill_ranks') {
+          needsTrophyBaseArt = true;
+        }
+      }
+      if (needsKeepsakeArt) {
+        queueKeepsakeArtAssets(this);
+      }
+      if (needsTrophyBaseArt) {
+        queueTrophyBaseArtAssets(this);
+      }
     }
     if (this.dataIn.newlyUnlockedMasteryStickers.length > 0) {
       queueMasteryArtAssets(this);
@@ -183,10 +205,21 @@ export class EndingScene extends Phaser.Scene {
   create(): void {
     this.ensureParticleTextures();
     if (this.dataIn.awardedCollectibles.length > 0) {
-      ensureWorldCollectibleTextures(this);
+      let needsWorlds = false;
+      let needsGrades = false;
+      let needsSkillRanks = false;
+      for (const id of this.dataIn.awardedCollectibles) {
+        const tex = COLLECTIBLE_BY_ID[id]?.textureKey;
+        if (tex === 'collectibles_worlds') needsWorlds = true;
+        else if (tex === 'collectibles_grades') needsGrades = true;
+        else if (tex === 'collectibles_skill_ranks') needsSkillRanks = true;
+      }
+      if (needsWorlds) ensureKeepsakeWorldsTexture(this);
+      if (needsGrades) ensureTowerGradesTexture(this);
+      if (needsSkillRanks) ensureSkillRanksTexture(this);
     }
     if (this.dataIn.newlyUnlockedMasteryStickers.length > 0) {
-      ensureStickerTextures(this);
+      ensureStickerTextures(this, this.dataIn.newlyUnlockedMasteryStickers);
       ensureMasterySparkleTexture(this);
     }
     gameAudio.setBgmTrack('bgm');
@@ -216,8 +249,15 @@ export class EndingScene extends Phaser.Scene {
     this.launchCelebrationBursts();
     this.bindInput();
 
+    let lastResizeW = Math.round(this.scale.width);
+    let lastResizeH = Math.round(this.scale.height);
     this.onResizeBound = () => {
       if (!this.scene.isActive()) return;
+      const rw = Math.round(this.scale.width);
+      const rh = Math.round(this.scale.height);
+      if (rw === lastResizeW && rh === lastResizeH) return;
+      lastResizeW = rw;
+      lastResizeH = rh;
       this.buildSceneVisuals();
     };
     this.scale.on('resize', this.onResizeBound);
@@ -237,6 +277,8 @@ export class EndingScene extends Phaser.Scene {
         this.treasureSparkleTimer.remove(false);
         this.treasureSparkleTimer = undefined;
       }
+      this.confetti = [];
+      this.btnContainers = [];
     });
 
     syncGameState({
@@ -398,6 +440,7 @@ export class EndingScene extends Phaser.Scene {
       this.shootingStarTimer.remove(false);
       this.shootingStarTimer = undefined;
     }
+    this.tweens.killAll();
     const existingChildren = [...this.children.list];
     for (const child of existingChildren) {
       if (child.scene) {

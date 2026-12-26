@@ -642,8 +642,15 @@ export class GameScene extends Phaser.Scene {
     }
     this.bindInput();
 
+    let lastResizeW = Math.round(this.scale.width);
+    let lastResizeH = Math.round(this.scale.height);
     this.onResizeBound = () => {
       if (!this.scene.isActive()) return;
+      const rw = Math.round(this.scale.width);
+      const rh = Math.round(this.scale.height);
+      if (rw === lastResizeW && rh === lastResizeH) return;
+      lastResizeW = rw;
+      lastResizeH = rh;
       this.updateBgScale(this.scale.width, this.scale.height);
       this.bgAtmosphere.setSize(this.scale.width, this.scale.height);
       this.layoutWorld();
@@ -667,6 +674,11 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       unsubMute();
       gameAudio.setBgmTrack('bgm');
+      if (this.bossIdleTween) {
+        this.bossIdleTween.stop();
+        this.bossIdleTween = undefined;
+      }
+      this.ambientMotes = [];
       if (this.onResizeBound) {
         this.scale.off('resize', this.onResizeBound);
       }
@@ -972,7 +984,9 @@ export class GameScene extends Phaser.Scene {
           playKnightAnim(this, this.knight, animNow, false, 1, undefined, themeId, gender);
         }
       });
-      this.load.start();
+      if (!this.load.isLoading()) {
+        this.load.start();
+      }
     } else {
       prewarmKnightAnims(this, themeId, gender);
       playKnightAnim(this, this.knight, desiredAnim, false, 1, undefined, themeId, gender);
@@ -6762,6 +6776,7 @@ export class GameScene extends Phaser.Scene {
         ease: 'Quad.easeOut',
         onComplete: () => {
           if (!this.scene.isActive()) return;
+          this.tweens.killTweensOf(this.transitionLayer.list);
           this.transitionLayer.removeAll(true);
           this.transitionLayer.setVisible(false).setAlpha(1);
           this.knight.setVisible(true);

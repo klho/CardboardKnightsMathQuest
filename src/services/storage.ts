@@ -715,7 +715,6 @@ export function recordCorrectAnswerForStickers(currentStreak: number): StickerId
 }
 
 export function getUnlockedStickers(): StickerId[] {
-  syncStickerUnlocks(false);
   return cachedSave.unlockedStickers;
 }
 

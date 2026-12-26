@@ -120,8 +120,15 @@ export class StickerAlbumScene extends Phaser.Scene {
     this.buildSceneVisuals();
     this.bindInput();
 
+    let lastResizeW = Math.round(this.scale.width);
+    let lastResizeH = Math.round(this.scale.height);
     this.onResizeBound = () => {
       if (!this.scene.isActive()) return;
+      const rw = Math.round(this.scale.width);
+      const rh = Math.round(this.scale.height);
+      if (rw === lastResizeW && rh === lastResizeH) return;
+      lastResizeW = rw;
+      lastResizeH = rh;
       this.buildSceneVisuals();
     };
     this.scale.on('resize', this.onResizeBound);

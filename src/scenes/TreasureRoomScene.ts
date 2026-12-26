@@ -33,8 +33,13 @@ import {
 import { triggerHeroPetReaction } from '../utils/heroTrinket';
 import { createPerfectGoldFrame, createPerfectGoldSparkles } from '../utils/stickerArt';
 import {
-  ensureWorldCollectibleTextures,
-  queueCollectibleArtAssets,
+  areKeepsakeWorldsArtReady,
+  areTrophyBaseArtReady,
+  ensureKeepsakeWorldsTexture,
+  ensureSkillRanksTexture,
+  ensureTowerGradesTexture,
+  queueKeepsakeArtAssets,
+  queueTrophyBaseArtAssets,
 } from '../utils/themeWorldTextures';
 
 type RoomTab = 'collection' | 'shop' | 'leaderboard';
@@ -75,7 +80,9 @@ interface CollectionSlotVisual {
   icon: Phaser.GameObjects.Image;
   hitZone: Phaser.GameObjects.Zone;
   baseIconY: number;
+  iconScale: number;
   unlocked: boolean;
+  hydrated: boolean;
   item: CollectibleDef;
   rowIdx: number;
   localX: number;
@@ -260,6 +267,10 @@ export class TreasureRoomScene extends Phaser.Scene {
   private muteBtnRect?: { x: number; y: number; w: number; h: number };
   private muteBtnText?: Phaser.GameObjects.Text;
   private sparkles: { obj: Phaser.GameObjects.Arc; vy: number; phase: number }[] = [];
+  private bgImage?: Phaser.GameObjects.Image;
+  private needsLoaderRecheck = false;
+  private onFileCompleteBound?: (key: string) => void;
+  private onLoadCompleteBound?: () => void;
   private onResizeBound?: () => void;
 
   // Reset confirmation modal keyboard state
@@ -303,16 +314,55 @@ export class TreasureRoomScene extends Phaser.Scene {
   }
 
   preload(): void {
+    // Only ensure the active hero pack (already cached from Boot/Title in almost all cases);
+    // treasure room background and tab-specific collectible art load asynchronously on demand
+    // so first entry opens immediately.
     queueThemeHeroPacks(this, getActiveTheme());
-    queueCollectibleArtAssets(this);
-    if (!this.textures.exists('bg_treasure_room')) {
-      this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
-    }
   }
 
   create(): void {
     ensureCosmeticIcons(this);
-    ensureWorldCollectibleTextures(this);
+    this.load.maxParallelDownloads = 64;
+    this.bgImage = undefined;
+    this.needsLoaderRecheck = false;
+
+    this.onFileCompleteBound = (key: string) => {
+      if (!this.scene.isActive()) return;
+      if (key === 'bg_treasure_room') {
+        this.attachTreasureRoomBackground(true);
+        return;
+      }
+      if (
+        this.activeTab === 'collection' &&
+        (key === 'collectibles_speed' || key === 'collectibles_speed_bonus')
+      ) {
+        this.hydrateVisibleCollectionSlots(true);
+        const sel = COLLECTIBLES[this.selectedIdx];
+        if (sel && sel.textureKey === key) {
+          this.renderDetailPlaque();
+        }
+      }
+    };
+
+    this.onLoadCompleteBound = () => {
+      if (!this.scene.isActive()) return;
+      if (this.textures.exists('bg_treasure_room') && !this.bgImage?.scene) {
+        this.attachTreasureRoomBackground(true);
+      }
+      if (this.activeTab === 'collection') {
+        this.ensureActiveCollectionAtlas();
+        this.hydrateVisibleCollectionSlots(true);
+        this.renderDetailPlaque();
+      }
+      if (this.needsLoaderRecheck) {
+        this.needsLoaderRecheck = false;
+        this.requestOnDemandAssets();
+      }
+    };
+
+    this.load.on('filecomplete', this.onFileCompleteBound);
+    this.load.on('complete', this.onLoadCompleteBound);
+
     this.uiRoot = this.add.container(0, 0).setDepth(20);
     this.detailLayer = this.add.container(0, 0).setDepth(25);
     this.sparkles = [];
@@ -332,8 +382,15 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.buildSceneVisuals();
     this.bindInput();
 
+    let lastResizeW = Math.round(this.scale.width);
+    let lastResizeH = Math.round(this.scale.height);
     this.onResizeBound = () => {
       if (!this.scene.isActive()) return;
+      const rw = Math.round(this.scale.width);
+      const rh = Math.round(this.scale.height);
+      if (rw === lastResizeW && rh === lastResizeH) return;
+      lastResizeW = rw;
+      lastResizeH = rh;
       this.buildSceneVisuals();
     };
     this.scale.on('resize', this.onResizeBound);
@@ -344,6 +401,16 @@ export class TreasureRoomScene extends Phaser.Scene {
     });
     this.events.once('shutdown', () => {
       unsubMute();
+      if (this.onFileCompleteBound) {
+        this.load.off('filecomplete', this.onFileCompleteBound);
+        this.onFileCompleteBound = undefined;
+      }
+      if (this.onLoadCompleteBound) {
+        this.load.off('complete', this.onLoadCompleteBound);
+        this.onLoadCompleteBound = undefined;
+      }
+      this.bgImage = undefined;
+      this.needsLoaderRecheck = false;
       this.destroyCollectionMasks();
       this.collectionViewport = undefined;
       this.shopViewport = undefined;
@@ -358,6 +425,153 @@ export class TreasureRoomScene extends Phaser.Scene {
 
     gameAudio.startBgm();
     this.pushState();
+  }
+
+  private attachTreasureRoomBackground(fadeIn: boolean): void {
+    if (!this.scene.isActive() || !this.textures.exists('bg_treasure_room')) return;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    if (this.bgImage && this.bgImage.scene) {
+      const bgScale = Math.max(w / this.bgImage.width, h / this.bgImage.height);
+      this.bgImage.setPosition(w / 2, h / 2).setScale(bgScale);
+      return;
+    }
+    const bg = this.add.image(w / 2, h / 2, 'bg_treasure_room').setDepth(0.5);
+    const bgScale = Math.max(w / bg.width, h / bg.height);
+    bg.setScale(bgScale);
+    this.bgImage = bg;
+    if (fadeIn) {
+      bg.setAlpha(0);
+      this.tweens.add({
+        targets: bg,
+        alpha: 1,
+        duration: 180,
+        ease: 'Sine.easeOut',
+      });
+    }
+  }
+
+  private isCollectibleTextureReady(item: CollectibleDef): boolean {
+    if (!this.textures.exists(item.textureKey)) return false;
+    const tex = this.textures.get(item.textureKey);
+    return Boolean(tex && tex.has(String(item.frame)));
+  }
+
+  private ensureActiveCollectionAtlas(): void {
+    if (this.activeTab !== 'collection') return;
+    if (this.collectionGroup === 'keepsakes') {
+      if (areKeepsakeWorldsArtReady(this)) {
+        ensureKeepsakeWorldsTexture(this);
+      }
+    } else if (this.collectionGroup === 'tower_grades') {
+      if (areTrophyBaseArtReady(this)) {
+        ensureTowerGradesTexture(this);
+      }
+    } else if (this.collectionGroup === 'skill_ranks') {
+      if (areTrophyBaseArtReady(this)) {
+        ensureSkillRanksTexture(this);
+      }
+    }
+  }
+
+  private requestOnDemandAssets(): void {
+    this.ensureActiveCollectionAtlas();
+
+    const needBg = !this.textures.exists('bg_treasure_room');
+    const needKeepsakes =
+      this.activeTab === 'collection' &&
+      this.collectionGroup === 'keepsakes' &&
+      (!this.textures.exists('collectibles_speed') ||
+        !this.textures.exists('collectibles_speed_bonus') ||
+        !areKeepsakeWorldsArtReady(this));
+    const needTrophyBases =
+      this.activeTab === 'collection' &&
+      (this.collectionGroup === 'tower_grades' || this.collectionGroup === 'skill_ranks') &&
+      !areTrophyBaseArtReady(this);
+
+    if (!needBg && !needKeepsakes && !needTrophyBases) return;
+
+    if (this.load.isLoading()) {
+      this.needsLoaderRecheck = true;
+      return;
+    }
+
+    let queued = false;
+    if (needBg) {
+      this.load.image('bg_treasure_room', 'assets/backgrounds/treasure_room.png');
+      queued = true;
+    }
+    if (needKeepsakes) {
+      queued = queueKeepsakeArtAssets(this) || queued;
+    }
+    if (needTrophyBases) {
+      queued = queueTrophyBaseArtAssets(this) || queued;
+    }
+
+    if (queued) {
+      this.load.start();
+    }
+  }
+
+  private tryHydrateCollectionSlot(slot: CollectionSlotVisual, animateReveal = false): boolean {
+    if (slot.hydrated) return true;
+    if (!slot.icon.scene || !this.isCollectibleTextureReady(slot.item)) return false;
+
+    const { originY, scale: iconScale } = this.getCollectibleDisplayMetrics(
+      slot.item.textureKey,
+      slot.slotSize,
+      0.78,
+    );
+    slot.iconScale = iconScale;
+
+    if (slot.unlocked) {
+      slot.icon
+        .setTexture(slot.item.textureKey, slot.item.frame)
+        .setOrigin(0.5, originY)
+        .setScale(iconScale)
+        .clearTint();
+      if (animateReveal) {
+        slot.icon.setAlpha(0);
+        this.tweens.add({
+          targets: slot.icon,
+          alpha: 1,
+          duration: 150,
+          ease: 'Sine.easeOut',
+        });
+      } else {
+        slot.icon.setAlpha(1);
+      }
+    } else {
+      const sil = this.getLockedSilhouette(slot.item.textureKey, slot.item.frame);
+      slot.icon
+        .setTexture(sil.key)
+        .setOrigin(0.5, originY)
+        .setScale(iconScale * sil.scaleMult)
+        .clearTint();
+      if (animateReveal) {
+        slot.icon.setAlpha(0);
+        this.tweens.add({
+          targets: slot.icon,
+          alpha: 0.48,
+          duration: 150,
+          ease: 'Sine.easeOut',
+        });
+      } else {
+        slot.icon.setAlpha(0.48);
+      }
+    }
+
+    slot.hydrated = true;
+    return true;
+  }
+
+  private hydrateVisibleCollectionSlots(animateReveal = false): void {
+    for (let idx = 0; idx < this.collectionSlots.length; idx++) {
+      const slot = this.collectionSlots[idx];
+      if (slot && slot.container.visible && !slot.hydrated) {
+        this.tryHydrateCollectionSlot(slot, animateReveal);
+      }
+    }
   }
 
   private getSectionOrder(): TreasureFocusSection[] {
@@ -488,8 +702,12 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.resetBtnContainer = undefined;
     this.previewKnight = undefined;
     this.previewTagText = undefined;
+    this.bgImage = undefined;
     this.resetModalLayer = undefined;
     this.resetModalStep = 0;
+
+    // Build only the active collection sub-tab's atlas if its source art is already loaded
+    this.ensureActiveCollectionAtlas();
 
     const w = this.scale.width;
     const h = this.scale.height;
@@ -497,10 +715,11 @@ export class TreasureRoomScene extends Phaser.Scene {
     const isCompact = w < 720 || h < 500;
     const save = getSave();
 
-    // Cover-scaled cozy castle treasure room backdrop
-    const bg = this.add.image(w / 2, h / 2, 'bg_treasure_room').setDepth(0);
-    const bgScale = Math.max(w / bg.width, h / bg.height);
-    bg.setScale(bgScale);
+    // Warm storybook vault fallback so first load renders immediately while bg_treasure_room streams in
+    this.add.rectangle(0, 0, w, h, 0x3a2418, 1).setOrigin(0, 0).setDepth(0);
+    if (this.textures.exists('bg_treasure_room')) {
+      this.attachTreasureRoomBackground(false);
+    }
 
     // Warm vignette for high contrast
     this.add.rectangle(0, 0, w, h, 0x1b1124, 0.3).setOrigin(0, 0).setDepth(1);
@@ -835,6 +1054,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.uiRoot.add(hintObj);
 
     this.refreshSelectionVisuals();
+    this.requestOnDemandAssets();
   }
 
   private getStatsLabel(save: ReturnType<typeof getSave>): string {
@@ -1461,7 +1681,11 @@ export class TreasureRoomScene extends Phaser.Scene {
         const inVert = rowScreenY + hitHalf > vp.top && rowScreenY - hitHalf < vpBottom;
         const visHoriz = screenX + visHalf > vp.trackLeft && screenX - visHalf < trackRight;
         const visVert = rowScreenY + visHalf > vp.top && rowScreenY - visHalf < vpBottom;
-        slot.container.setVisible(visHoriz && visVert);
+        const isVis = visHoriz && visVert;
+        slot.container.setVisible(isVis);
+        if (isVis && !slot.hydrated) {
+          this.tryHydrateCollectionSlot(slot, false);
+        }
         if (slot.hitZone.input) {
           slot.hitZone.input.enabled = inHoriz && inVert;
         }
@@ -2039,18 +2263,16 @@ export class TreasureRoomScene extends Phaser.Scene {
       c.add(bg);
     }
 
-    const { originY, scale: iconScale } = this.getCollectibleDisplayMetrics(item.textureKey, size, 0.78);
-    let icon: Phaser.GameObjects.Image;
-    if (unlocked) {
-      icon = this.add.image(0, 0, item.textureKey, item.frame).setOrigin(0.5, originY).setScale(iconScale);
-    } else {
-      const sil = this.getLockedSilhouette(item.textureKey, item.frame);
-      icon = this.add
-        .image(0, 0, sil.key)
-        .setOrigin(0.5, originY)
-        .setScale(iconScale * sil.scaleMult)
-        .setAlpha(0.48);
-    }
+    const { scale: iconScale } = this.getCollectibleDisplayMetrics(item.textureKey, size, 0.78);
+    // Start with a lightweight cached placeholder; updateCollectionScrollVisuals() immediately
+    // hydrates visible slots whose textures are ready, while off-screen or still-loading slots
+    // hydrate on demand without blocking first load.
+    const icon = this.add
+      .image(0, 0, 'star_gem')
+      .setOrigin(0.5, 0.5)
+      .setScale((size * 0.34) / 256)
+      .setTint(unlocked ? 0xffd54f : 0x2a180d)
+      .setAlpha(unlocked ? 0.28 : 0.16);
     c.add(icon);
 
     if (isPerfect) {
@@ -2145,14 +2367,17 @@ export class TreasureRoomScene extends Phaser.Scene {
         this.refreshSelectionVisuals();
         if (unlocked) {
           gameAudio.playGem();
-          this.tweens.add({
-            targets: icon,
-            scaleX: iconScale * 1.22,
-            scaleY: iconScale * 1.22,
-            duration: 130,
-            yoyo: true,
-            ease: 'Back.easeOut',
-          });
+          const slotRef = this.collectionSlots[itemIdx];
+          if (slotRef?.hydrated) {
+            this.tweens.add({
+              targets: icon,
+              scaleX: slotRef.iconScale * 1.22,
+              scaleY: slotRef.iconScale * 1.22,
+              duration: 130,
+              yoyo: true,
+              ease: 'Back.easeOut',
+            });
+          }
         } else {
           gameAudio.playMove();
         }
@@ -2164,7 +2389,9 @@ export class TreasureRoomScene extends Phaser.Scene {
       icon,
       hitZone: hit,
       baseIconY: 0,
+      iconScale,
       unlocked,
+      hydrated: false,
       item,
       rowIdx,
       localX: cx,
@@ -2174,7 +2401,17 @@ export class TreasureRoomScene extends Phaser.Scene {
   }
 
   private getLockedSilhouette(textureKey: string, frameIndex: number): { key: string; scaleMult: number } {
-    const silKey = `sil128_${textureKey}_${frameIndex}`;
+    // Ranked Tower Grade and Skill Trophies share identical cup silhouettes per rank
+    // (Squire = 0, Knight = 1, Champion = 2), so reuse 3 shared textures instead of 72!
+    let silKey = `sil128_${textureKey}_${frameIndex}`;
+    if (textureKey === 'collectibles_grades') {
+      const rankIdx = Math.floor(frameIndex / 9);
+      silKey = `sil128_trophy_rank_${rankIdx}`;
+    } else if (textureKey === 'collectibles_skill_ranks') {
+      const rankIdx = Math.floor(frameIndex / 15);
+      silKey = `sil128_trophy_rank_${rankIdx}`;
+    }
+
     const tex = this.textures.get(textureKey);
     const frame = tex?.get(frameIndex);
     const srcW = frame?.cutWidth || 512;
@@ -2861,7 +3098,14 @@ export class TreasureRoomScene extends Phaser.Scene {
       isPerfect ? 0.78 : 0.88,
     );
     let preview: Phaser.GameObjects.Image;
-    if (unlocked) {
+    if (!this.isCollectibleTextureReady(item)) {
+      preview = this.add
+        .image(iconX, cy, 'star_gem')
+        .setOrigin(0.5, 0.5)
+        .setScale((previewSize * 0.36) / 256)
+        .setTint(unlocked ? 0xffd54f : 0x2a180d)
+        .setAlpha(unlocked ? 0.3 : 0.18);
+    } else if (unlocked) {
       preview = this.add.image(iconX, cy, item.textureKey, item.frame).setOrigin(0.5, originY).setScale(previewScale);
     } else {
       const sil = this.getLockedSilhouette(item.textureKey, item.frame);
@@ -3815,15 +4059,17 @@ export class TreasureRoomScene extends Phaser.Scene {
     const slot = this.collectionSlots[this.selectedIdx];
     if (slot?.unlocked) {
       gameAudio.playGem();
-      const baseScale = slot.icon.scaleX;
-      this.tweens.add({
-        targets: slot.icon,
-        scaleX: baseScale * 1.18,
-        scaleY: baseScale * 1.18,
-        duration: 120,
-        yoyo: true,
-        ease: 'Back.easeOut',
-      });
+      if (slot.hydrated) {
+        const baseScale = slot.iconScale;
+        this.tweens.add({
+          targets: slot.icon,
+          scaleX: baseScale * 1.18,
+          scaleY: baseScale * 1.18,
+          duration: 120,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+      }
     } else {
       gameAudio.playMove();
     }
@@ -4197,7 +4443,7 @@ export class TreasureRoomScene extends Phaser.Scene {
       const t = time * 0.0035;
       for (let idx = 0; idx < this.collectionSlots.length; idx++) {
         const slot = this.collectionSlots[idx];
-        if (slot && slot.unlocked && slot.container.visible) {
+        if (slot && slot.unlocked && slot.hydrated && slot.container.visible) {
           const amp = idx === this.selectedIdx ? 3.2 : 1.6;
           slot.icon.y = slot.baseIconY + Math.sin(t + idx * 0.7) * amp;
         }
