@@ -327,7 +327,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.needsLoaderRecheck = false;
 
     this.onFileCompleteBound = (key: string) => {
-      if (!this.scene.isActive()) return;
+      if (!this.isSceneAlive()) return;
       if (key === 'bg_treasure_room') {
         this.attachTreasureRoomBackground(true);
         return;
@@ -345,7 +345,7 @@ export class TreasureRoomScene extends Phaser.Scene {
     };
 
     this.onLoadCompleteBound = () => {
-      if (!this.scene.isActive()) return;
+      if (!this.isSceneAlive()) return;
       if (this.textures.exists('bg_treasure_room') && !this.bgImage?.scene) {
         this.attachTreasureRoomBackground(true);
       }
@@ -427,8 +427,13 @@ export class TreasureRoomScene extends Phaser.Scene {
     this.pushState();
   }
 
+  private isSceneAlive(): boolean {
+    const status = this.sys?.settings?.status;
+    return status === Phaser.Scenes.CREATING || status === Phaser.Scenes.RUNNING;
+  }
+
   private attachTreasureRoomBackground(fadeIn: boolean): void {
-    if (!this.scene.isActive() || !this.textures.exists('bg_treasure_room')) return;
+    if (!this.isSceneAlive() || !this.textures.exists('bg_treasure_room')) return;
     const w = this.scale.width;
     const h = this.scale.height;
     if (this.bgImage && this.bgImage.scene) {
@@ -619,7 +624,7 @@ export class TreasureRoomScene extends Phaser.Scene {
   }
 
   private updatePreviewKnightAppearance(cheer = false): void {
-    if (!this.previewKnight || !this.scene.isActive()) return;
+    if (!this.previewKnight || !this.isSceneAlive()) return;
     const outfit = this.getPreviewOutfit();
     const activeTheme = getActiveTheme();
     if (cheer) {

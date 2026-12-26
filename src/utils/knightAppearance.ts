@@ -29,6 +29,42 @@ function getHeroAnimPrefix(theme: ThemeSkinId, gender: HeroGender): string | nul
   return `hero_${theme}`;
 }
 
+function isKeyOrPrefixPendingInLoader(
+  scene: Phaser.Scene,
+  exactKey: string,
+  prefix?: string,
+): boolean {
+  const load = scene.load as Phaser.Loader.LoaderPlugin & {
+    list?: { entries?: Phaser.Loader.File[]; iterate?: (cb: (f: Phaser.Loader.File) => unknown) => void };
+    inflight?: { entries?: Phaser.Loader.File[]; iterate?: (cb: (f: Phaser.Loader.File) => unknown) => void };
+    queue?: { entries?: Phaser.Loader.File[]; iterate?: (cb: (f: Phaser.Loader.File) => unknown) => void };
+  };
+  if (!load) return false;
+  const checkSet = (
+    set: { entries?: Phaser.Loader.File[]; iterate?: (cb: (f: Phaser.Loader.File) => unknown) => void } | undefined,
+  ): boolean => {
+    if (!set) return false;
+    if (Array.isArray(set.entries)) {
+      return set.entries.some(
+        (file) => Boolean(file) && (file.key === exactKey || Boolean(prefix && file.key.startsWith(prefix))),
+      );
+    }
+    if (typeof set.iterate === 'function') {
+      let found = false;
+      set.iterate((file: Phaser.Loader.File) => {
+        if (file && (file.key === exactKey || (prefix && file.key.startsWith(prefix)))) {
+          found = true;
+          return false;
+        }
+        return true;
+      });
+      return found;
+    }
+    return false;
+  };
+  return checkSet(load.list) || checkSet(load.inflight) || checkSet(load.queue);
+}
+
 /**
  * Queues a theme's original, un-tinted storybook hero static fallback & animation packs
  * (for girl heroes across all 6 themes, and non-knight boy themes).
@@ -42,7 +78,7 @@ export function queueThemeHeroPacks(
   let queued = false;
   const gender = overrideGender ?? getSave().heroGender ?? 'boy';
   const staticKey = getHeroStaticKey(theme, gender);
-  if (!scene.textures.exists(staticKey)) {
+  if (!scene.textures.exists(staticKey) && !isKeyOrPrefixPendingInLoader(scene, staticKey)) {
     scene.load.image(staticKey, getHeroStaticUrl(theme, gender));
     queued = true;
   }
@@ -54,11 +90,21 @@ export function queueThemeHeroPacks(
       const key = `${prefix}_${action}`;
       if (!scene.anims.exists(key)) {
         const packKey = `${key}_pack`;
-        if (scene.cache.json.exists(packKey)) {
-          scene.cache.json.remove(packKey);
+        const framePrefix = `${key}__`;
+        if (!isKeyOrPrefixPendingInLoader(scene, packKey, framePrefix)) {
+          if (scene.cache.json.exists(packKey)) {
+            scene.cache.json.remove(packKey);
+          }
+          // Clean up any partial frame textures left behind if a prior scene shut down mid-pack load
+          const frameTexPrefix = `${key}__f`;
+          for (const texKey of scene.textures.getTextureKeys()) {
+            if (texKey.startsWith(frameTexPrefix)) {
+              scene.textures.remove(texKey);
+            }
+          }
+          scene.load.pack(packKey, `assets/${key}/pack.json`);
+          queued = true;
         }
-        scene.load.pack(packKey, `assets/${key}/pack.json`);
-        queued = true;
       }
     }
   }

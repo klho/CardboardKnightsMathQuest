@@ -28,7 +28,7 @@ export type SkillFloorId =
 
 export type EndingType = 'dragon' | 'treasure' | 'garden' | 'banquet' | 'observatory' | 'parade';
 
-export type ScreenState =
+type ScreenState =
   | 'title'
   | 'tower_setup'
   | 'speedrun_setup'
@@ -118,7 +118,7 @@ export interface StackedMathConfig {
   remainder?: number;
 }
 
-export type ShapeKind =
+type ShapeKind =
   | 'circle'
   | 'triangle'
   | 'square'
@@ -147,14 +147,14 @@ export interface ShapeDiagramSpec {
   rightAngleCorner?: boolean;
 }
 
-export interface CartesianPointSpec {
+interface CartesianPointSpec {
   x: number;
   y: number;
   label?: string;
   color?: number;
 }
 
-export interface CartesianLineSpec {
+interface CartesianLineSpec {
   /** Slope m and y-intercept b for y = m*x + b */
   m: number;
   b: number;
@@ -302,7 +302,7 @@ export interface GameHandleState {
   player: { x: number; y: number; state: string };
 }
 
-export interface GameHandle {
+interface GameHandle {
   state: GameHandleState;
   sim(seconds: number): void;
   pause(): void;

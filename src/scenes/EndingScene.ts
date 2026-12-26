@@ -99,9 +99,27 @@ const ENDING_COPY: Record<
   },
 };
 
+interface EndingScrollViewport {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  contentH: number;
+  scrollY: number;
+  maxScrollY: number;
+  contentContainer: Phaser.GameObjects.Container;
+  maskGfx: Phaser.GameObjects.Graphics;
+  scrollbarGfx?: Phaser.GameObjects.Graphics;
+  trackX: number;
+  trackY: number;
+  trackW: number;
+  trackH: number;
+}
+
 const CONFETTI_COLORS = [0xffca28, 0xef5350, 0x42a5f5, 0x66bb6a, 0xab47bc, 0xff7043, 0x26c6da];
 
 export class EndingScene extends Phaser.Scene {
+  private static readonly SCROLL_TAP_THRESHOLD_PX = 9;
   private dataIn!: EndingSceneData;
   private selectedBtn = 0; // 0 = Play Again, 1 = Leaderboard, 2 = Title Menu
   private uiRoot!: Phaser.GameObjects.Container;
@@ -111,6 +129,26 @@ export class EndingScene extends Phaser.Scene {
   private shootingStarTimer?: Phaser.Time.TimerEvent;
   private treasureSparkleTimer?: Phaser.Time.TimerEvent;
   private onResizeBound?: () => void;
+  private cardScroll?: EndingScrollViewport;
+  private activeScrollDrag?: {
+    kind: 'card_content' | 'card_thumb';
+    pointerId: number;
+    startPointerY: number;
+    lastPointerX: number;
+    lastPointerY: number;
+    totalTravel: number;
+    startScroll: number;
+    moved: boolean;
+  };
+  private pointerGesture?: {
+    pointerId: number;
+    downX: number;
+    downY: number;
+    lastX: number;
+    lastY: number;
+    totalTravel: number;
+  };
+  private suppressClickUntil = 0;
 
   constructor() {
     super({ key: 'EndingScene' });
@@ -137,6 +175,10 @@ export class EndingScene extends Phaser.Scene {
       leaderboardResult: data?.leaderboardResult ?? null,
     };
     this.selectedBtn = 0;
+    this.cardScroll = undefined;
+    this.activeScrollDrag = undefined;
+    this.pointerGesture = undefined;
+    this.suppressClickUntil = 0;
   }
 
   preload(): void {
@@ -243,11 +285,13 @@ export class EndingScene extends Phaser.Scene {
       });
     }
 
-    this.uiRoot = this.add.container(0, 0).setDepth(20);
     this.confetti = [];
     this.buildSceneVisuals();
     this.launchCelebrationBursts();
     this.bindInput();
+    if (this.input.activePointer?.isDown) {
+      this.suppressClickUntil = this.time.now + 260;
+    }
 
     let lastResizeW = Math.round(this.scale.width);
     let lastResizeH = Math.round(this.scale.height);
@@ -262,6 +306,7 @@ export class EndingScene extends Phaser.Scene {
     };
     this.scale.on('resize', this.onResizeBound);
     this.events.once('shutdown', () => {
+      this.clearCardScroll();
       if (this.onResizeBound) {
         this.scale.off('resize', this.onResizeBound);
       }
@@ -277,6 +322,8 @@ export class EndingScene extends Phaser.Scene {
         this.treasureSparkleTimer.remove(false);
         this.treasureSparkleTimer = undefined;
       }
+      this.activeScrollDrag = undefined;
+      this.pointerGesture = undefined;
       this.confetti = [];
       this.btnContainers = [];
     });
@@ -432,6 +479,7 @@ export class EndingScene extends Phaser.Scene {
 
   private buildSceneVisuals(): void {
     this.tweens.killAll();
+    this.clearCardScroll();
     if (this.treasureSparkleTimer) {
       this.treasureSparkleTimer.remove(false);
       this.treasureSparkleTimer = undefined;
@@ -440,7 +488,6 @@ export class EndingScene extends Phaser.Scene {
       this.shootingStarTimer.remove(false);
       this.shootingStarTimer = undefined;
     }
-    this.tweens.killAll();
     const existingChildren = [...this.children.list];
     for (const child of existingChildren) {
       if (child.scene) {
@@ -784,31 +831,13 @@ export class EndingScene extends Phaser.Scene {
       });
     }
 
-    // Victory Parchment Card
+    // Victory Parchment Card (safe top margin so record ribbon never clips; scrollable body when content overflows)
     const hasRewards = this.dataIn.awardedCollectibles.length > 0;
     const lbRes = this.dataIn.leaderboardResult;
     const hasRecordBanner = Boolean(lbRes && (lbRes.isNewOverallBest || lbRes.isNewModeBest || lbRes.rankInMode <= 5));
+    const isShortLandscape = !isPortrait && h < 500;
     const cardW = isPortrait ? Math.min(358, w - 24) : Math.min(608, w * 0.68);
-    const cardH = hasRewards
-      ? isPortrait
-        ? Math.min(448, h * 0.66)
-        : isCompact
-          ? Math.min(396, h * 0.88)
-          : 434
-      : isPortrait
-        ? 316
-        : 308;
     const cx = w / 2;
-    const cy = isPortrait ? h * 0.42 : h * 0.45;
-
-    const card = this.add.graphics();
-    card.fillStyle(0x3a2214, 0.35);
-    card.fillRoundedRect(cx - cardW / 2 + 5, cy - cardH / 2 + 7, cardW, cardH, 24);
-    card.fillStyle(0xfff7e2, 0.96);
-    card.fillRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH, 24);
-    card.lineStyle(5, 0x6d3b14, 1);
-    card.strokeRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH, 24);
-    this.uiRoot.add(card);
 
     let titleStr = 'Quest Complete!';
     let subStr = 'Wonderful Math Work!';
@@ -829,98 +858,53 @@ export class EndingScene extends Phaser.Scene {
       storyStr = 'Your math skills are getting stronger with every castle room!';
     }
 
-    const topY = cy - cardH / 2;
+    // Build scrollable card body content first at local y starting at 0 so we can measure exact contentH
+    const bodyContainer = this.add.container(0, 0);
+    const contentPadX = isPortrait ? 16 : 20;
+    const innerContentW = cardW - contentPadX * 2;
+    let curY = isShortLandscape ? 8 : 10;
 
-    // Gleaming New Record ribbon perched cleanly on top edge of the parchment card!
-    if (hasRecordBanner && lbRes) {
-      const isCrown = lbRes.isNewOverallBest || lbRes.isNewModeBest;
-      const ribbonCopy = lbRes.isNewOverallBest
-        ? '🌟 NEW #1 ALL-TIME RECORD! 🌟'
-        : lbRes.isNewModeBest
-          ? '🌟 NEW #1 MODE RECORD! 🌟'
-          : `🏅 TOP ${lbRes.rankInMode} SINGLE-RUN RECORD!`;
-      const ribbonC = this.add.container(cx, topY - 4);
-      const rTxt = this.add
-        .text(0, 0, ribbonCopy, {
-          fontFamily: '"Lilita One", sans-serif',
-          fontSize: isPortrait ? '13px' : '16px',
-          color: '#ffffff',
-          stroke: '#4a2c18',
-          strokeThickness: 3,
-        })
-        .setOrigin(0.5);
-      const rW = Math.min(cardW - 24, rTxt.width + 32);
-      const rH = isPortrait ? 28 : 32;
-      const rBg = this.add.graphics();
-      rBg.fillStyle(isCrown ? 0xe65100 : 0x7b1fa2, 1);
-      rBg.fillRoundedRect(-rW / 2, -rH / 2, rW, rH, 14);
-      rBg.lineStyle(3, 0xfff59d, 1);
-      rBg.strokeRoundedRect(-rW / 2, -rH / 2, rW, rH, 14);
-      ribbonC.add(rBg);
-      if (rTxt.width > rW - 16) rTxt.setScale((rW - 16) / rTxt.width);
-      ribbonC.add(rTxt);
-      ribbonC.add(
-        this.add
-          .zone(0, 0, Math.max(rW, 44), Math.max(rH, 44))
-          .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => {
-            gameAudio.playConfirm();
-            this.scene.start('TreasureRoomScene', { tab: 'leaderboard' });
-          }),
-      );
-      this.uiRoot.add(ribbonC);
-      if (isCrown) {
-        this.tweens.add({
-          targets: ribbonC,
-          scale: 1.06,
-          duration: 520,
-          yoyo: true,
-          repeat: -1,
-          ease: 'Sine.easeInOut',
-        });
-      }
-    }
-
-    this.uiRoot.add(
-      this.add
-        .text(cx, topY + (hasRecordBanner ? 26 : 20), subStr, {
-          fontFamily: '"Varela Round", sans-serif',
-          fontSize: '13.5px',
-          color: '#8d4c1c',
-        })
-        .setOrigin(0.5),
-    );
+    const subTxt = this.add
+      .text(cx, curY, subStr, {
+        fontFamily: '"Varela Round", sans-serif',
+        fontSize: isShortLandscape ? '12.5px' : '13.5px',
+        color: '#8d4c1c',
+      })
+      .setOrigin(0.5, 0);
+    bodyContainer.add(subTxt);
+    curY += subTxt.height + (isShortLandscape ? 3 : 4);
 
     const titleTxt = this.add
-      .text(cx, topY + (hasRecordBanner ? 54 : 50), titleStr, {
+      .text(cx, curY, titleStr, {
         fontFamily: '"Lilita One", sans-serif',
-        fontSize: isPortrait ? '22px' : '30px',
+        fontSize: isPortrait ? '22px' : isShortLandscape ? '25px' : '30px',
         color: '#4a2c18',
         align: 'center',
-        wordWrap: { width: cardW - 28 },
+        wordWrap: { width: innerContentW },
       })
-      .setOrigin(0.5);
-    this.uiRoot.add(titleTxt);
+      .setOrigin(0.5, 0);
+    bodyContainer.add(titleTxt);
+    curY += titleTxt.height + (isShortLandscape ? 5 : 6);
 
-    this.uiRoot.add(
-      this.add
-        .text(cx, topY + (isPortrait ? 94 : 90), storyStr, {
-          fontFamily: '"Varela Round", sans-serif',
-          fontSize: isPortrait ? '12.5px' : '14.5px',
-          color: '#5d4037',
-          align: 'center',
-          wordWrap: { width: cardW - 36 },
-        })
-        .setOrigin(0.5),
-    );
+    const storyTxt = this.add
+      .text(cx, curY, storyStr, {
+        fontFamily: '"Varela Round", sans-serif',
+        fontSize: isPortrait ? '12.5px' : isShortLandscape ? '13px' : '14.5px',
+        color: '#5d4037',
+        align: 'center',
+        wordWrap: { width: innerContentW - 6 },
+      })
+      .setOrigin(0.5, 0);
+    bodyContainer.add(storyTxt);
+    curY += storyTxt.height + (isShortLandscape ? 10 : 14);
 
     // --- END-OF-RUN SUMMARY CARD (3 crisp, kid-friendly stat tiles) ---
     const save = getSave();
-    const summaryY = topY + (isPortrait ? 150 : 144);
     const tileGap = isPortrait ? 8 : 12;
-    const summaryW = cardW - 32;
+    const summaryW = innerContentW;
     const tileW = Math.floor((summaryW - tileGap * 2) / 3);
-    const tileH = isPortrait ? 54 : 58;
+    const tileH = isPortrait ? 54 : isShortLandscape ? 50 : 58;
+    const summaryY = curY + tileH / 2;
     const accuracyVal = this.dataIn.accuracyPct ?? 100;
 
     const summaryTiles = [
@@ -954,68 +938,71 @@ export class EndingScene extends Phaser.Scene {
       tg.fillRoundedRect(tx - tileW / 2, summaryY - tileH / 2, tileW, tileH, 13);
       tg.lineStyle(2.5, tile.border, 1);
       tg.strokeRoundedRect(tx - tileW / 2, summaryY - tileH / 2, tileW, tileH, 13);
-      this.uiRoot.add(tg);
+      bodyContainer.add(tg);
 
       const valTxt = this.add
-        .text(tx, summaryY - (isPortrait ? 8 : 9), tile.value, {
+        .text(tx, summaryY - (isPortrait || isShortLandscape ? 8 : 9), tile.value, {
           fontFamily: '"Lilita One", sans-serif',
-          fontSize: isPortrait ? '17px' : '21px',
+          fontSize: isPortrait ? '17px' : isShortLandscape ? '18px' : '21px',
           color: tile.valueColor,
         })
         .setOrigin(0.5);
       if (valTxt.width > tileW - 10) valTxt.setScale((tileW - 10) / valTxt.width);
-      this.uiRoot.add(valTxt);
+      bodyContainer.add(valTxt);
 
       const lblTxt = this.add
-        .text(tx, summaryY + (isPortrait ? 14 : 15), tile.label, {
+        .text(tx, summaryY + (isPortrait || isShortLandscape ? 13 : 15), tile.label, {
           fontFamily: '"Varela Round", sans-serif',
           fontSize: isPortrait ? '11px' : '12.5px',
           color: '#5d4037',
         })
         .setOrigin(0.5);
       if (lblTxt.width > tileW - 10) lblTxt.setScale((tileW - 10) / lblTxt.width);
-      this.uiRoot.add(lblTxt);
+      bodyContainer.add(lblTxt);
     });
+
+    curY += tileH + 8;
 
     const metaCaption = ending
       ? `Solved: ${this.dataIn.solvedCount}   •   Rooftop Endings: ${save.endingsSeen.length}/${TOTAL_ROOFTOP_ENDINGS}`
       : `Solved: ${this.dataIn.solvedCount}   •   Total Banked: ★ ${save.totalGems}`;
     const metaTxt = this.add
-      .text(cx, summaryY + tileH / 2 + 14, metaCaption, {
+      .text(cx, curY, metaCaption, {
         fontFamily: '"Varela Round", sans-serif',
         fontSize: isPortrait ? '11.5px' : '13px',
         color: '#795548',
       })
-      .setOrigin(0.5);
-    if (metaTxt.width > cardW - 24) metaTxt.setScale((cardW - 24) / metaTxt.width);
-    this.uiRoot.add(metaTxt);
+      .setOrigin(0.5, 0);
+    if (metaTxt.width > innerContentW) metaTxt.setScale(innerContentW / metaTxt.width);
+    bodyContainer.add(metaTxt);
+    curY += metaTxt.displayHeight + (hasRewards ? (isShortLandscape ? 10 : 12) : 10);
 
     // --- COLLECTIBLES REWARD TRAY ---
     if (hasRewards) {
-      const trayW = cardW - 32;
-      const trayH = isPortrait ? 114 : 110;
-      const trayY = summaryY + tileH / 2 + 28 + trayH / 2;
+      const trayW = innerContentW;
+      const trayH = isPortrait ? 116 : 114;
+      const trayY = curY + trayH / 2;
 
       const trayBg = this.add.graphics();
       trayBg.fillStyle(0xffecb3, 0.85);
       trayBg.fillRoundedRect(cx - trayW / 2, trayY - trayH / 2, trayW, trayH, 16);
       trayBg.lineStyle(3, 0xd49b27, 1);
       trayBg.strokeRoundedRect(cx - trayW / 2, trayY - trayH / 2, trayW, trayH, 16);
-      this.uiRoot.add(trayBg);
+      bodyContainer.add(trayBg);
 
       const trayHeader =
         this.dataIn.newlyUnlockedCollectibles.length > 0
           ? '✨ Collectible Unlocked! Added to Treasure Room! ✨'
           : '🏆 Mode Rewards Earned!';
-      this.uiRoot.add(
-        this.add
-          .text(cx, trayY - trayH / 2 + 14, trayHeader, {
-            fontFamily: '"Lilita One", sans-serif',
-            fontSize: isPortrait ? '12.5px' : '14.5px',
-            color: '#6d3b14',
-          })
-          .setOrigin(0.5),
-      );
+      const trayHdrTxt = this.add
+        .text(cx, trayY - trayH / 2 + 14, trayHeader, {
+          fontFamily: '"Lilita One", sans-serif',
+          fontSize: isPortrait ? '12.5px' : '14.5px',
+          color: '#6d3b14',
+        })
+        .setOrigin(0.5);
+      if (trayHdrTxt.width > trayW - 18) trayHdrTxt.setScale((trayW - 18) / trayHdrTxt.width);
+      bodyContainer.add(trayHdrTxt);
 
       const items = this.dataIn.awardedCollectibles;
       const newSet = new Set(this.dataIn.newlyUnlockedCollectibles);
@@ -1034,7 +1021,7 @@ export class EndingScene extends Phaser.Scene {
         if (isPerfectRun) {
           const frameSize = isPortrait ? 52 : 58;
           const goldFrame = createPerfectGoldFrame(this, ix, iy - 7, frameSize, 11, idx);
-          this.uiRoot.add(goldFrame);
+          bodyContainer.add(goldFrame);
         }
 
         const isHalfResSheet =
@@ -1047,7 +1034,7 @@ export class EndingScene extends Phaser.Scene {
           .image(ix, isPerfectRun ? iy - 1 : iy - 4, def.textureKey, def.frame)
           .setOrigin(0.5, 0.76)
           .setScale(iconScale);
-        this.uiRoot.add(icon);
+        bodyContainer.add(icon);
 
         // Cheerful bounce animation on the earned collectible!
         this.tweens.add({
@@ -1064,13 +1051,13 @@ export class EndingScene extends Phaser.Scene {
         const nameLbl = this.add
           .text(ix, iy + 34, def.name, {
             fontFamily: '"Lilita One", sans-serif',
-            fontSize: isPortrait ? '11.5px' : '13.5px',
+            fontSize: isPortrait ? '11.5px' : '13px',
             color: '#4a2c18',
             align: 'center',
             wordWrap: { width: slotW - 10 },
           })
           .setOrigin(0.5);
-        this.uiRoot.add(nameLbl);
+        bodyContainer.add(nameLbl);
 
         if (isNew) {
           const badge = this.add.container(ix + 34, iy - 22);
@@ -1090,7 +1077,7 @@ export class EndingScene extends Phaser.Scene {
               .setOrigin(0.5),
           );
           badge.setAngle(10);
-          this.uiRoot.add(badge);
+          bodyContainer.add(badge);
           this.tweens.add({
             targets: badge,
             scale: 1.14,
@@ -1101,15 +1088,183 @@ export class EndingScene extends Phaser.Scene {
           });
         }
       });
+
+      curY += trayH + 10;
     }
 
-    // Three keyboard-selectable buttons: Play Again / Leaderboard / Title Menu
-    const btnY = cy + cardH / 2 - (isPortrait ? 38 : 36);
+    if (this.dataIn.newlyUnlockedMasteryStickers.length > 0 && isShortLandscape) {
+      const mIds = this.dataIn.newlyUnlockedMasteryStickers;
+      const mNames = mIds.map((id) => STICKER_BY_ID[id]?.name ?? 'Mastery Sticker').join(' & ');
+      const mW = innerContentW;
+      const mH = 48;
+      const mY = curY + mH / 2;
+      const mBg = this.add.graphics();
+      mBg.fillStyle(0x3a2315, 0.96);
+      mBg.fillRoundedRect(cx - mW / 2, mY - mH / 2, mW, mH, 12);
+      mBg.lineStyle(2.5, 0xffd54f, 1);
+      mBg.strokeRoundedRect(cx - mW / 2, mY - mH / 2, mW, mH, 12);
+      bodyContainer.add(mBg);
+
+      const mHeader = this.add
+        .text(cx, mY - 9, `👑 New Mastery Sticker${mIds.length > 1 ? 's' : ''} Unlocked!`, {
+          fontFamily: '"Lilita One", sans-serif',
+          fontSize: '13.5px',
+          color: '#ffe066',
+        })
+        .setOrigin(0.5);
+      if (mHeader.width > mW - 20) mHeader.setScale((mW - 20) / mHeader.width);
+      bodyContainer.add(mHeader);
+
+      const mSub = this.add
+        .text(cx, mY + 10, `${mNames} · Check Sticker Album!`, {
+          fontFamily: '"Varela Round", sans-serif',
+          fontSize: '11.5px',
+          color: '#fff8e1',
+        })
+        .setOrigin(0.5);
+      if (mSub.width > mW - 20) mSub.setScale((mW - 20) / mSub.width);
+      bodyContainer.add(mSub);
+
+      curY += mH + 8;
+    }
+
+    const contentH = Math.ceil(curY + 4);
+
+    // Compute guaranteed non-clipping card frame + pinned footer button bar
+    const ribbonH = isPortrait ? 28 : isShortLandscape ? 28 : 32;
+    const minTopMargin = hasRecordBanner ? Math.ceil(ribbonH / 2 + 10) : isShortLandscape ? 8 : 16;
+    const minBottomMargin = isShortLandscape ? 8 : 16;
+    const btnH = isShortLandscape ? 42 : 46;
+    const footerH = btnH + (isShortLandscape ? 20 : 24);
+    const bodyTopPad = hasRecordBanner ? (isShortLandscape ? 14 : 18) : isShortLandscape ? 6 : 10;
+    const maxCardH = Math.max(220, h - minTopMargin - minBottomMargin);
+    const idealCardH = bodyTopPad + contentH + footerH;
+    const cardH = Math.min(maxCardH, idealCardH);
+    const preferredCy = isPortrait
+      ? h * 0.44
+      : isShortLandscape
+        ? minTopMargin + cardH / 2 + Math.max(0, (maxCardH - cardH) * 0.45)
+        : h * 0.45;
+    const cy = Phaser.Math.Clamp(
+      preferredCy,
+      minTopMargin + cardH / 2,
+      h - minBottomMargin - cardH / 2,
+    );
+    const topY = cy - cardH / 2;
+    const cardBottomY = cy + cardH / 2;
+    const bodyTop = topY + bodyTopPad;
+    const bodyBottom = cardBottomY - footerH;
+    const bodyViewportH = Math.max(80, bodyBottom - bodyTop);
+    const maxScrollY = Math.max(0, Math.ceil(contentH - bodyViewportH));
+
+    // Draw parchment card backdrop
+    const card = this.add.graphics();
+    card.fillStyle(0x3a2214, 0.35);
+    card.fillRoundedRect(cx - cardW / 2 + 5, topY + 7, cardW, cardH, 24);
+    card.fillStyle(0xfff7e2, 0.96);
+    card.fillRoundedRect(cx - cardW / 2, topY, cardW, cardH, 24);
+    card.lineStyle(5, 0x6d3b14, 1);
+    card.strokeRoundedRect(cx - cardW / 2, topY, cardW, cardH, 24);
+    this.uiRoot.add(card);
+
+    // Position scrollable body container inside card and apply clip mask + auto-hiding scrollbar when overflowing
+    bodyContainer.setPosition(0, bodyTop);
+    this.uiRoot.add(bodyContainer);
+
+    if (maxScrollY > 0) {
+      const vpLeft = cx - cardW / 2 + 8;
+      const vpWidth = cardW - 16;
+      const maskGfx = this.make.graphics({ x: 0, y: 0 });
+      maskGfx.fillStyle(0xffffff);
+      maskGfx.fillRect(vpLeft, bodyTop, vpWidth, bodyViewportH);
+      bodyContainer.setMask(maskGfx.createGeometryMask());
+
+      const scrollbarGfx = this.add.graphics();
+      this.uiRoot.add(scrollbarGfx);
+
+      // Subtle parchment divider between scrollable body and pinned action buttons
+      const divider = this.add.graphics();
+      divider.lineStyle(1.5, 0x8d5524, 0.32);
+      divider.lineBetween(cx - cardW / 2 + 18, bodyBottom + 1, cx + cardW / 2 - 18, bodyBottom + 1);
+      this.uiRoot.add(divider);
+
+      this.cardScroll = {
+        left: vpLeft,
+        top: bodyTop,
+        width: vpWidth,
+        height: bodyViewportH,
+        contentH,
+        scrollY: 0,
+        maxScrollY,
+        contentContainer: bodyContainer,
+        maskGfx,
+        scrollbarGfx,
+        trackX: cx + cardW / 2 - 13,
+        trackY: bodyTop + 4,
+        trackW: 6,
+        trackH: Math.max(24, bodyViewportH - 8),
+      };
+      this.redrawCardScrollbar();
+    }
+
+    // Gleaming New Record ribbon perched cleanly on top edge of the parchment card!
+    if (hasRecordBanner && lbRes) {
+      const isCrown = lbRes.isNewOverallBest || lbRes.isNewModeBest;
+      const ribbonCopy = lbRes.isNewOverallBest
+        ? '🌟 NEW #1 ALL-TIME RECORD! 🌟'
+        : lbRes.isNewModeBest
+          ? '🌟 NEW #1 MODE RECORD! 🌟'
+          : `🏅 TOP ${lbRes.rankInMode} SINGLE-RUN RECORD!`;
+      const ribbonC = this.add.container(cx, topY - 2);
+      const rTxt = this.add
+        .text(0, 0, ribbonCopy, {
+          fontFamily: '"Lilita One", sans-serif',
+          fontSize: isPortrait ? '13px' : isShortLandscape ? '14px' : '16px',
+          color: '#ffffff',
+          stroke: '#4a2c18',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5);
+      const rW = Math.min(cardW - 24, rTxt.width + 32);
+      const rH = ribbonH;
+      const rBg = this.add.graphics();
+      rBg.fillStyle(isCrown ? 0xe65100 : 0x7b1fa2, 1);
+      rBg.fillRoundedRect(-rW / 2, -rH / 2, rW, rH, 14);
+      rBg.lineStyle(3, 0xfff59d, 1);
+      rBg.strokeRoundedRect(-rW / 2, -rH / 2, rW, rH, 14);
+      ribbonC.add(rBg);
+      if (rTxt.width > rW - 16) rTxt.setScale((rW - 16) / rTxt.width);
+      ribbonC.add(rTxt);
+      ribbonC.add(
+        this.add
+          .zone(0, 0, Math.max(rW, 44), Math.max(rH, 44))
+          .setInteractive({ useHandCursor: true })
+          .on('pointerup', (pointer: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+            if (this.shouldSuppressTap(pointer)) return;
+            ev.stopPropagation();
+            gameAudio.playConfirm();
+            this.scene.start('TreasureRoomScene', { tab: 'leaderboard' });
+          }),
+      );
+      this.uiRoot.add(ribbonC);
+      if (isCrown) {
+        this.tweens.add({
+          targets: ribbonC,
+          scale: 1.05,
+          duration: 520,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut',
+        });
+      }
+    }
+
+    // Three keyboard-selectable pinned footer buttons: Play Again / Leaderboard / Title Menu
+    const btnY = cardBottomY - footerH / 2;
     const gap = isPortrait ? 8 : 14;
     const btnW = isPortrait
       ? Math.floor((cardW - 24 - gap * 2) / 3)
       : Math.min(168, Math.floor((cardW - 36 - gap * 2) / 3));
-    const btnH = 46;
 
     const labels = [
       { text: 'Play Again', color: 0x66bb6a, border: 0x2e7d32 },
@@ -1136,7 +1291,7 @@ export class EndingScene extends Phaser.Scene {
       const lbl = this.add
         .text(0, 0, b.text, {
           fontFamily: '"Lilita One", sans-serif',
-          fontSize: isPortrait ? '15px' : '18px',
+          fontSize: isPortrait ? '15px' : isShortLandscape ? '16.5px' : '18px',
           color: '#ffffff',
           stroke: '#3e2723',
           strokeThickness: 3,
@@ -1152,10 +1307,13 @@ export class EndingScene extends Phaser.Scene {
           .zone(0, 0, Math.max(btnW, 44), Math.max(btnH, 44))
           .setInteractive({ useHandCursor: true })
           .on('pointerover', () => {
+            if (this.activeScrollDrag?.moved) return;
             this.selectedBtn = idx;
             this.refreshButtons();
           })
-          .on('pointerdown', () => {
+          .on('pointerup', (pointer: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+            if (this.shouldSuppressTap(pointer)) return;
+            ev.stopPropagation();
             this.selectedBtn = idx;
             this.confirmButton();
           }),
@@ -1166,11 +1324,67 @@ export class EndingScene extends Phaser.Scene {
     });
 
     // --- CELEBRATORY "NEW MASTERY STICKER UNLOCKED!" TOAST / BADGE ---
-    if (this.dataIn.newlyUnlockedMasteryStickers.length > 0) {
-      this.buildMasteryUnlockToast(w, h, cx, cy + cardH / 2, isPortrait, isCompact);
+    if (this.dataIn.newlyUnlockedMasteryStickers.length > 0 && !isShortLandscape) {
+      this.buildMasteryUnlockToast(w, h, cx, cardBottomY, isPortrait, isCompact);
     }
 
     this.refreshButtons();
+  }
+
+  private clearCardScroll(): void {
+    if (this.cardScroll) {
+      this.cardScroll.contentContainer?.clearMask(true);
+      this.cardScroll.maskGfx?.destroy();
+      this.cardScroll = undefined;
+    }
+    this.activeScrollDrag = undefined;
+    this.pointerGesture = undefined;
+  }
+
+  private setCardScrollY(nextY: number): void {
+    const vp = this.cardScroll;
+    if (!vp) return;
+    vp.scrollY = Phaser.Math.Clamp(nextY, 0, vp.maxScrollY);
+    vp.contentContainer.y = vp.top - vp.scrollY;
+    this.redrawCardScrollbar();
+  }
+
+  private redrawCardScrollbar(): void {
+    const vp = this.cardScroll;
+    if (!vp || !vp.scrollbarGfx || !vp.scrollbarGfx.active) return;
+    const g = vp.scrollbarGfx;
+    g.clear();
+    if (vp.maxScrollY <= 0) return;
+
+    // Subtle track on the right inside edge of the parchment card
+    g.fillStyle(0x8d5524, 0.22);
+    g.fillRoundedRect(vp.trackX, vp.trackY, vp.trackW, vp.trackH, 3);
+
+    const visibleRatio = Phaser.Math.Clamp(vp.height / Math.max(1, vp.contentH), 0.16, 1);
+    const thumbH = Math.max(24, Math.round(vp.trackH * visibleRatio));
+    const scrollRatio = vp.maxScrollY > 0 ? vp.scrollY / vp.maxScrollY : 0;
+    const thumbY = vp.trackY + Math.round((vp.trackH - thumbH) * scrollRatio);
+
+    g.fillStyle(0x8d4c1c, 0.85);
+    g.fillRoundedRect(vp.trackX, thumbY, vp.trackW, thumbH, 3);
+    g.lineStyle(1, 0xffd54f, 0.7);
+    g.strokeRoundedRect(vp.trackX, thumbY, vp.trackW, thumbH, 3);
+  }
+
+  private shouldSuppressTap(pointer: Phaser.Input.Pointer): boolean {
+    if (this.time.now < this.suppressClickUntil) return true;
+    if (!this.pointerGesture || this.pointerGesture.pointerId !== pointer.id) return true;
+    const threshold = EndingScene.SCROLL_TAP_THRESHOLD_PX;
+    if (this.activeScrollDrag && this.activeScrollDrag.pointerId === pointer.id) {
+      if (this.activeScrollDrag.moved || this.activeScrollDrag.totalTravel > threshold) {
+        return true;
+      }
+    }
+    if (this.pointerGesture.totalTravel > threshold) return true;
+    if (Math.hypot(pointer.x - pointer.downX, pointer.y - pointer.downY) > threshold) {
+      return true;
+    }
+    return false;
   }
 
   private buildMasteryUnlockToast(
@@ -1292,7 +1506,9 @@ export class EndingScene extends Phaser.Scene {
     const hit = this.add
       .zone(0, 0, toastW, Math.max(toastH, 44))
       .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => {
+      .on('pointerup', (pointer: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+        if (this.shouldSuppressTap(pointer)) return;
+        ev.stopPropagation();
         gameAudio.playConfirm();
         this.scene.start('StickerAlbumScene', { returnTo: 'title' });
       });
@@ -1320,6 +1536,132 @@ export class EndingScene extends Phaser.Scene {
       gameAudio.playMove();
       this.scene.start('TitleScene');
     });
+
+    this.input.on(
+      'wheel',
+      (
+        pointer: Phaser.Input.Pointer,
+        _gos: Phaser.GameObjects.GameObject[],
+        _deltaX: number,
+        deltaY: number,
+      ) => {
+        const vp = this.cardScroll;
+        if (!vp || vp.maxScrollY <= 0) return;
+        if (
+          pointer.x >= vp.left - 10 &&
+          pointer.x <= vp.left + vp.width + 20 &&
+          pointer.y >= vp.top - 10 &&
+          pointer.y <= vp.top + vp.height + 10
+        ) {
+          this.setCardScrollY(vp.scrollY + deltaY * 0.65);
+        }
+      },
+    );
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.time.now < this.suppressClickUntil) return;
+      this.pointerGesture = {
+        pointerId: pointer.id,
+        downX: pointer.x,
+        downY: pointer.y,
+        lastX: pointer.x,
+        lastY: pointer.y,
+        totalTravel: 0,
+      };
+      const vp = this.cardScroll;
+      if (!vp || vp.maxScrollY <= 0) return;
+      if (
+        pointer.x >= vp.trackX - 10 &&
+        pointer.x <= vp.trackX + vp.trackW + 12 &&
+        pointer.y >= vp.trackY - 4 &&
+        pointer.y <= vp.trackY + vp.trackH + 4
+      ) {
+        const ratio = Phaser.Math.Clamp((pointer.y - vp.trackY) / Math.max(1, vp.trackH), 0, 1);
+        this.setCardScrollY(ratio * vp.maxScrollY);
+        this.activeScrollDrag = {
+          kind: 'card_thumb',
+          pointerId: pointer.id,
+          startPointerY: pointer.y,
+          lastPointerX: pointer.x,
+          lastPointerY: pointer.y,
+          totalTravel: EndingScene.SCROLL_TAP_THRESHOLD_PX + 1,
+          startScroll: vp.scrollY,
+          moved: true,
+        };
+        return;
+      }
+      if (
+        pointer.x >= vp.left &&
+        pointer.x <= vp.left + vp.width &&
+        pointer.y >= vp.top &&
+        pointer.y <= vp.top + vp.height
+      ) {
+        this.activeScrollDrag = {
+          kind: 'card_content',
+          pointerId: pointer.id,
+          startPointerY: pointer.y,
+          lastPointerX: pointer.x,
+          lastPointerY: pointer.y,
+          totalTravel: 0,
+          startScroll: vp.scrollY,
+          moved: false,
+        };
+      }
+    });
+
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (!pointer.isDown) return;
+      if (this.pointerGesture && this.pointerGesture.pointerId === pointer.id) {
+        const step = Math.hypot(pointer.x - this.pointerGesture.lastX, pointer.y - this.pointerGesture.lastY);
+        this.pointerGesture.totalTravel += step;
+        this.pointerGesture.lastX = pointer.x;
+        this.pointerGesture.lastY = pointer.y;
+      }
+      const drag = this.activeScrollDrag;
+      const vp = this.cardScroll;
+      if (!drag || !vp || drag.pointerId !== pointer.id) return;
+      const stepDist = Math.hypot(pointer.x - drag.lastPointerX, pointer.y - drag.lastPointerY);
+      drag.totalTravel += stepDist;
+      drag.lastPointerX = pointer.x;
+      drag.lastPointerY = pointer.y;
+      const netDy = pointer.y - drag.startPointerY;
+      if (
+        !drag.moved &&
+        (drag.totalTravel > EndingScene.SCROLL_TAP_THRESHOLD_PX ||
+          Math.abs(netDy) > EndingScene.SCROLL_TAP_THRESHOLD_PX)
+      ) {
+        drag.moved = true;
+      }
+      if (drag.kind === 'card_content' && drag.moved) {
+        this.setCardScrollY(drag.startScroll - netDy);
+      } else if (drag.kind === 'card_thumb') {
+        const trackRatio = netDy / Math.max(1, vp.trackH);
+        this.setCardScrollY(drag.startScroll + trackRatio * vp.maxScrollY);
+      }
+    });
+
+    const finishDrag = (pointer: Phaser.Input.Pointer) => {
+      const dragMoved =
+        this.activeScrollDrag &&
+        this.activeScrollDrag.pointerId === pointer.id &&
+        (this.activeScrollDrag.moved ||
+          this.activeScrollDrag.totalTravel > EndingScene.SCROLL_TAP_THRESHOLD_PX);
+      const gestureMoved =
+        this.pointerGesture &&
+        this.pointerGesture.pointerId === pointer.id &&
+        this.pointerGesture.totalTravel > EndingScene.SCROLL_TAP_THRESHOLD_PX;
+      if (dragMoved || gestureMoved) {
+        this.suppressClickUntil = this.time.now + 120;
+      }
+      if (!this.activeScrollDrag || this.activeScrollDrag.pointerId === pointer.id) {
+        this.activeScrollDrag = undefined;
+      }
+      if (!this.pointerGesture || this.pointerGesture.pointerId === pointer.id) {
+        this.pointerGesture = undefined;
+      }
+    };
+    this.input.on('pointerup', finishDrag);
+    this.input.on('pointerupoutside', finishDrag);
   }
 
   private moveBtn(delta: number): void {

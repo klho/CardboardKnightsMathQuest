@@ -241,8 +241,6 @@ interface SparkleGroupEntry {
 interface PerfectFxSceneState {
   sparkles: Set<SparkleGroupEntry>;
   shimmers: Set<ShimmerEntry>;
-  onUpdate: (time: number) => void;
-  onShutdown: () => void;
 }
 
 const perfectFxByScene = new WeakMap<Phaser.Scene, PerfectFxSceneState>();
@@ -310,7 +308,7 @@ function getOrCreatePerfectFxState(scene: Phaser.Scene): PerfectFxSceneState {
     perfectFxByScene.delete(scene);
   };
 
-  const state: PerfectFxSceneState = { sparkles, shimmers, onUpdate, onShutdown };
+  const state: PerfectFxSceneState = { sparkles, shimmers };
   perfectFxByScene.set(scene, state);
   scene.events.on(Phaser.Scenes.Events.UPDATE, onUpdate);
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onShutdown);

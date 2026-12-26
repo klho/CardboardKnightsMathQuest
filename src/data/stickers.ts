@@ -20,14 +20,12 @@ export type StickerId =
   | 'sticker_mastery_boss'
   | 'sticker_mastery_collector';
 
-type StickerCategory = 'milestone' | 'streak' | 'achievement' | 'mastery';
 type StickerAnimStyle = 'bounce' | 'wiggle' | 'float' | 'pulse' | 'spin' | 'twinkle';
 
 interface StickerDef {
   id: StickerId;
   name: string;
   shortName: string;
-  category: StickerCategory;
   animStyle: StickerAnimStyle;
   accentColor: number;
   unlockHint: string;
@@ -54,7 +52,6 @@ interface AlbumPageDef {
   title: string;
   skyTop: number;
   skyBottom: number;
-  groundColor: number;
   accentColor: number;
   borderColor: number;
 }
@@ -65,7 +62,6 @@ export const ALBUM_PAGES: AlbumPageDef[] = [
     title: 'Sunny Castle Meadow',
     skyTop: 0x87cefa,
     skyBottom: 0xfff3c4,
-    groundColor: 0x7cb342,
     accentColor: 0xffd54f,
     borderColor: 0x8d5524,
   },
@@ -74,7 +70,6 @@ export const ALBUM_PAGES: AlbumPageDef[] = [
     title: 'Starry Night Sky',
     skyTop: 0x1a1446,
     skyBottom: 0x4527a0,
-    groundColor: 0x311b92,
     accentColor: 0xfff176,
     borderColor: 0x6a1b9a,
   },
@@ -83,7 +78,6 @@ export const ALBUM_PAGES: AlbumPageDef[] = [
     title: 'Golden Treasure Cove',
     skyTop: 0x4dd0e1,
     skyBottom: 0xe0f7fa,
-    groundColor: 0xf4c56a,
     accentColor: 0xff8a65,
     borderColor: 0x00838f,
   },
@@ -95,7 +89,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_star_sparkle',
     name: 'Starry Sparkle',
     shortName: 'Star',
-    category: 'milestone',
     animStyle: 'twinkle',
     accentColor: 0xffd54f,
     unlockHint: 'Starter gift! Ready to stick anywhere.',
@@ -105,7 +98,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_happy_knight',
     name: 'Cheerful Knight',
     shortName: 'Knight',
-    category: 'milestone',
     animStyle: 'bounce',
     accentColor: 0xd9463e,
     unlockHint: 'Solve 1 math puzzle to unlock!',
@@ -114,7 +106,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_golden_gem',
     name: 'Bouncing Star Gem',
     shortName: 'Star Gem',
-    category: 'milestone',
     animStyle: 'pulse',
     accentColor: 0x26c6da,
     unlockHint: 'Solve 5 math puzzles in total.',
@@ -123,7 +114,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_math_owl',
     name: 'Wise Math Owl',
     shortName: 'Math Owl',
-    category: 'milestone',
     animStyle: 'wiggle',
     accentColor: 0x8d6e63,
     unlockHint: 'Solve 15 math puzzles in total.',
@@ -132,7 +122,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_magic_wand',
     name: 'Starlight Wand',
     shortName: 'Wand',
-    category: 'milestone',
     animStyle: 'twinkle',
     accentColor: 0xab47bc,
     unlockHint: 'Solve 30 math puzzles in total.',
@@ -141,7 +130,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_rainbow_ribbon',
     name: 'Rainbow Ribbon',
     shortName: 'Rainbow',
-    category: 'milestone',
     animStyle: 'float',
     accentColor: 0xff7043,
     unlockHint: 'Solve 50 math puzzles in total.',
@@ -152,7 +140,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_flame_streak',
     name: 'Blazing Streak',
     shortName: '3x Streak',
-    category: 'streak',
     animStyle: 'pulse',
     accentColor: 0xff7043,
     unlockHint: 'Reach a 3-answer streak!',
@@ -161,7 +148,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_rocket_boost',
     name: 'Super Rocket',
     shortName: 'Rocket',
-    category: 'streak',
     animStyle: 'float',
     accentColor: 0x42a5f5,
     unlockHint: 'Reach a 5-answer streak!',
@@ -170,7 +156,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_shooting_star',
     name: 'Comet Swirl',
     shortName: 'Comet',
-    category: 'streak',
     animStyle: 'spin',
     accentColor: 0xffca28,
     unlockHint: 'Reach an 8-answer streak!',
@@ -179,7 +164,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_crown_champ',
     name: 'Golden Crown',
     shortName: 'Crown',
-    category: 'streak',
     animStyle: 'bounce',
     accentColor: 0xffb300,
     unlockHint: 'Reach a 12-answer streak!',
@@ -190,7 +174,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_sleepy_dragon',
     name: 'Sleepy Dragon',
     shortName: 'Dragon',
-    category: 'achievement',
     animStyle: 'float',
     accentColor: 0x66bb6a,
     unlockHint: 'Unlock your first collectible or reach a Tower Ending!',
@@ -199,7 +182,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_friendly_gargoyle',
     name: 'Cozy Gargoyle',
     shortName: 'Gargoyle',
-    category: 'achievement',
     animStyle: 'wiggle',
     accentColor: 0x78909c,
     unlockHint: 'Collect 3 Treasure Room collectibles!',
@@ -208,7 +190,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_treasure_chest',
     name: 'Overflowing Chest',
     shortName: 'Chest',
-    category: 'achievement',
     animStyle: 'bounce',
     accentColor: 0xf9a825,
     unlockHint: 'Collect 6 Treasure Room collectibles!',
@@ -217,7 +198,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_castle_banner',
     name: 'Royal Castle Flag',
     shortName: 'Banner',
-    category: 'achievement',
     animStyle: 'wiggle',
     accentColor: 0x5c6bc0,
     unlockHint: 'Collect 10 Treasure Room collectibles!',
@@ -226,7 +206,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_moon_cat',
     name: 'Astral Cat',
     shortName: 'Moon Cat',
-    category: 'achievement',
     animStyle: 'float',
     accentColor: 0x7e57c2,
     unlockHint: 'Earn 100 Starry Gems total!',
@@ -235,7 +214,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_sunflower_trophy',
     name: 'Garden Trophy',
     shortName: 'Trophy',
-    category: 'achievement',
     animStyle: 'pulse',
     accentColor: 0x43a047,
     unlockHint: 'Earn 250 Starry Gems total!',
@@ -246,7 +224,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_mastery_explorer',
     name: 'Grand Explorer',
     shortName: 'Explorer',
-    category: 'mastery',
     animStyle: 'twinkle',
     accentColor: 0xffca28,
     unlockHint: 'Discover all 6 Tower Climb rooftop endings!',
@@ -256,7 +233,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_mastery_flawless',
     name: 'Flawless Knight',
     shortName: 'Flawless',
-    category: 'mastery',
     animStyle: 'pulse',
     accentColor: 0xffd54f,
     unlockHint: 'Finish any Tower Climb or Skill Floors run with 100% accuracy!',
@@ -266,7 +242,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_mastery_boss',
     name: 'Boss Vanquisher',
     shortName: 'Vanquisher',
-    category: 'mastery',
     animStyle: 'bounce',
     accentColor: 0xffb300,
     unlockHint: 'Clear a Champion Tower Climb or defeat all 3 minibosses in one run!',
@@ -276,7 +251,6 @@ export const STICKERS: StickerDef[] = [
     id: 'sticker_mastery_collector',
     name: 'Master Collector',
     shortName: 'Collector',
-    category: 'mastery',
     animStyle: 'float',
     accentColor: 0xffe066,
     unlockHint: 'Adopt 5+ pets/trinkets or earn 20+ Treasure Room collectibles!',

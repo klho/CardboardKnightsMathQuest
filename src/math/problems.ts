@@ -279,7 +279,6 @@ export interface GradeLevelInfo {
   id: GradeLevelId;
   shortLabel: string;
   label: string;
-  floorName: string;
   subtitle: string;
   badge: string;
   color: number;
@@ -291,7 +290,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 0,
     shortLabel: 'K',
     label: 'Kindergarten',
-    floorName: 'Kindergarten',
     subtitle: 'Counting, Shapes, +/− to 10 & Compare',
     badge: 'K',
     color: 0x4caf50,
@@ -301,7 +299,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 1,
     shortLabel: 'G1',
     label: 'Grade 1',
-    floorName: 'Grade 1',
     subtitle: 'Add/Sub to 20, Skip-Count & Shapes',
     badge: 'G1',
     color: 0x29b6f6,
@@ -311,7 +308,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 2,
     shortLabel: 'G2',
     label: 'Grade 2',
-    floorName: 'Grade 2',
     subtitle: '2-Digit Add/Sub, Stacked & Compare',
     badge: 'G2',
     color: 0xff9800,
@@ -321,7 +317,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 3,
     shortLabel: 'G3',
     label: 'Grade 3',
-    floorName: 'Grade 3',
     subtitle: 'Times Tables, Division & Intro Fractions',
     badge: 'G3',
     color: 0xab47bc,
@@ -331,7 +326,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 4,
     shortLabel: 'G4',
     label: 'Grade 4',
-    floorName: 'Grade 4',
     subtitle: 'Multi-Digit Ops, Factoring & Fractions',
     badge: 'G4',
     color: 0x5c6bc0,
@@ -341,7 +335,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 5,
     shortLabel: 'G5',
     label: 'Grade 5',
-    floorName: 'Grade 5',
     subtitle: 'Hard ×/÷, Primes, Fractions & Decimals',
     badge: 'G5',
     color: 0xef5350,
@@ -351,7 +344,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 6,
     shortLabel: 'G6',
     label: 'Grade 6',
-    floorName: 'Grade 6',
     subtitle: 'Ratios, %, PEMDAS, 1-Step Eq & Grid',
     badge: 'G6',
     color: 0x00897b,
@@ -361,7 +353,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 7,
     shortLabel: 'G7',
     label: 'Grade 7',
-    floorName: 'Grade 7',
     subtitle: 'Integers, 2-Step Eq, Circles & 4-Quad',
     badge: 'G7',
     color: 0x7e57c2,
@@ -371,7 +362,6 @@ export const GRADE_LEVELS: readonly GradeLevelInfo[] = [
     id: 8,
     shortLabel: 'G8',
     label: 'Grade 8',
-    floorName: 'Grade 8',
     subtitle: 'Exponents, Roots, Slope & Pythagoras',
     badge: 'G8',
     color: 0xec407a,
@@ -387,7 +377,6 @@ interface DifficultyInfo {
   subtitle: string;
   icon: string;
   color: number;
-  gemReward: number;
 }
 
 export const DIFFICULTY_LEVELS: readonly DifficultyInfo[] = [
@@ -399,7 +388,6 @@ export const DIFFICULTY_LEVELS: readonly DifficultyInfo[] = [
     subtitle: 'Gentle warm-up & choice cards',
     icon: '🌱',
     color: 0x4caf50,
-    gemReward: 2,
   },
   {
     id: 'knight',
@@ -409,7 +397,6 @@ export const DIFFICULTY_LEVELS: readonly DifficultyInfo[] = [
     subtitle: 'Balanced grade-level quest',
     icon: '⚔️',
     color: 0xff9800,
-    gemReward: 3,
   },
   {
     id: 'champion',
@@ -419,7 +406,6 @@ export const DIFFICULTY_LEVELS: readonly DifficultyInfo[] = [
     subtitle: 'Heroic puzzles & bonus gems!',
     icon: '👑',
     color: 0xab47bc,
-    gemReward: 4,
   },
 ] as const;
 

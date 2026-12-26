@@ -211,7 +211,9 @@ export class TitleScene extends Phaser.Scene {
     lastX: number;
     lastY: number;
     totalTravel: number;
+    uiGeneration: number;
   };
+  private uiGeneration = 0;
   private suppressClickUntil = 0;
 
   private starting = false;
@@ -241,6 +243,7 @@ export class TitleScene extends Phaser.Scene {
   private muteBtnRect?: { x: number; y: number; w: number; h: number };
   private muteBtnText?: Phaser.GameObjects.Text;
   private onResizeBound?: (size: Phaser.Structs.Size) => void;
+  private onHeroLoadCompleteBound?: () => void;
 
   // Secret Developer Mode overlay state
   private devModeOpen = false;
@@ -255,6 +258,7 @@ export class TitleScene extends Phaser.Scene {
     onClick: () => void;
   }[] = [];
   private devModalFocusIdx = 1;
+  private devModalDownBtnIdx: number | null = null;
   private titleSecretTapCount = 0;
   private titleSecretLastTap = 0;
 
@@ -267,6 +271,7 @@ export class TitleScene extends Phaser.Scene {
     this.devModeOpen = false;
     this.devModalButtons = [];
     this.devModalFocusIdx = 1;
+    this.devModalDownBtnIdx = null;
     this.titleSecretTapCount = 0;
     this.titleSecretLastTap = 0;
     this.subScreen = 'main';
@@ -277,6 +282,7 @@ export class TitleScene extends Phaser.Scene {
     this.enabledTopicIds = new Set(TOWER_PROBLEM_TYPES.map((t) => t.id));
     this.activeScrollDrag = undefined;
     this.pointerGesture = undefined;
+    this.uiGeneration = 0;
     this.suppressClickUntil = 0;
     this.selectedSpeedrunIdx = 0;
     this.speedrunFocusRow = 'mode';
@@ -312,6 +318,7 @@ export class TitleScene extends Phaser.Scene {
     this.knight = createStyledKnightSprite(this, width * 0.16, height * 0.88, 'knight_idle');
     this.knight.setDepth(22);
     this.knight.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+      if (this.starting || this.devModeOpen || this.time.now < this.suppressClickUntil) return;
       this.triggerKnightTap();
     });
 
@@ -326,6 +333,11 @@ export class TitleScene extends Phaser.Scene {
     this.fxLayer = this.add.container(0, 0).setDepth(80);
     this.rebuildUI();
     this.bindInput();
+    // If the player returned to TitleScene while their finger/pointer is still pressed
+    // (e.g. from a pointerdown button in another scene), ignore the lingering release.
+    if (this.input.activePointer?.isDown) {
+      this.suppressClickUntil = this.time.now + 260;
+    }
 
     let lastResizeW = Math.round(this.scale.width);
     let lastResizeH = Math.round(this.scale.height);
@@ -354,6 +366,13 @@ export class TitleScene extends Phaser.Scene {
     });
     this.events.once('shutdown', () => {
       unsubMute();
+      this.tweens.killAll();
+      if (this.onHeroLoadCompleteBound) {
+        this.load.off(Phaser.Loader.Events.COMPLETE, this.onHeroLoadCompleteBound);
+        this.onHeroLoadCompleteBound = undefined;
+      }
+      this.activeScrollDrag = undefined;
+      this.pointerGesture = undefined;
       if (this.skillGridScroll) {
         this.skillGridScroll.contentContainer?.clearMask(true);
         this.skillGridScroll.maskGfx?.destroy();
@@ -419,11 +438,15 @@ export class TitleScene extends Phaser.Scene {
           this.knight.setTexture(staticKey).setOrigin(0.5, 1.0);
         }
       }
-      this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      if (this.onHeroLoadCompleteBound) {
+        this.load.off(Phaser.Loader.Events.COMPLETE, this.onHeroLoadCompleteBound);
+      }
+      this.onHeroLoadCompleteBound = () => {
+        this.onHeroLoadCompleteBound = undefined;
         if (!this.scene.isActive()) return;
         const curTheme = getActiveTheme();
         const curGender = getHeroGender();
-        if (queuedBg && this.bgTile?.active && curTheme === themeId) {
+        if (this.bgTile?.active && curTheme === themeId) {
           this.bgTile.setTexture(getThemeBgKey(this, themeId));
           this.updateBgScale(this.scale.width, this.scale.height);
         }
@@ -431,7 +454,8 @@ export class TitleScene extends Phaser.Scene {
           prewarmKnightAnims(this, themeId, gender);
           playKnightAnim(this, this.knight, 'knight_idle', false, 1, undefined, themeId, gender);
         }
-      });
+      };
+      this.load.once(Phaser.Loader.Events.COMPLETE, this.onHeroLoadCompleteBound);
       if (!this.load.isLoading()) {
         this.load.start();
       }
@@ -674,7 +698,7 @@ export class TitleScene extends Phaser.Scene {
 
     // Touch / pointer drag scrolling for Skill Floors / Grade grids, full-page menu viewports, Practice Topic Filter bar, and scrollbar thumbs
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (this.starting || this.devModeOpen) return;
+      if (this.starting || this.devModeOpen || this.time.now < this.suppressClickUntil) return;
       this.pointerGesture = {
         pointerId: pointer.id,
         downX: pointer.x,
@@ -682,6 +706,7 @@ export class TitleScene extends Phaser.Scene {
         lastX: pointer.x,
         lastY: pointer.y,
         totalTravel: 0,
+        uiGeneration: this.uiGeneration,
       };
       const hasCardGrid =
         this.subScreen === 'skill' ||
@@ -902,17 +927,24 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private shouldSuppressScrollTap(pointer: Phaser.Input.Pointer): boolean {
-    if (this.time.now < this.suppressClickUntil) return true;
+    if (this.starting || this.devModeOpen || this.time.now < this.suppressClickUntil) return true;
+    // Require a matching pointerdown that started on this exact UI view (blocks lingering
+    // pointerup releases from closing Dev Mode, returning from another scene, or switching sub-screens).
+    if (
+      !this.pointerGesture ||
+      this.pointerGesture.pointerId !== pointer.id ||
+      this.pointerGesture.uiGeneration !== this.uiGeneration
+    ) {
+      return true;
+    }
     const threshold = TitleScene.SCROLL_TAP_THRESHOLD_PX;
     if (this.activeScrollDrag && this.activeScrollDrag.pointerId === pointer.id) {
       if (this.activeScrollDrag.moved || this.activeScrollDrag.totalTravel > threshold) {
         return true;
       }
     }
-    if (this.pointerGesture && this.pointerGesture.pointerId === pointer.id) {
-      if (this.pointerGesture.totalTravel > threshold) {
-        return true;
-      }
+    if (this.pointerGesture.totalTravel > threshold) {
+      return true;
     }
     if (Math.hypot(pointer.x - pointer.downX, pointer.y - pointer.downY) > threshold) {
       return true;
@@ -1213,7 +1245,7 @@ export class TitleScene extends Phaser.Scene {
     this.scene.start('StickerAlbumScene', { returnTo: 'title' });
   }
 
-  public launchMode(
+  private launchMode(
     mode: GameMode,
     skillFloor: SkillFloorId = 'addition',
     lockedTier: number | null = null,
@@ -1296,6 +1328,7 @@ export class TitleScene extends Phaser.Scene {
     this.topicCountLabel = undefined;
     this.activeScrollDrag = undefined;
     this.pointerGesture = undefined;
+    this.uiGeneration += 1;
 
     this.uiRoot.removeAll(true);
     this.modeContainers = [];
@@ -1400,8 +1433,11 @@ export class TitleScene extends Phaser.Scene {
         this.add
           .zone(backX, topY, Math.max(backW, 44), Math.max(pillH, 44))
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => {
+          .on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+            if (this.starting || this.devModeOpen || this.time.now < this.suppressClickUntil) return;
+            ev.stopPropagation();
             gameAudio.playMove();
+            this.suppressClickUntil = this.time.now + 220;
             this.subScreen = 'main';
             this.rebuildUI();
             this.pushState();
@@ -1450,8 +1486,11 @@ export class TitleScene extends Phaser.Scene {
         this.add
           .zone(themeX, topY, Math.max(themeW, 44), Math.max(pillH, 44))
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => {
+          .on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+            if (this.starting || this.devModeOpen || this.time.now < this.suppressClickUntil) return;
+            ev.stopPropagation();
             gameAudio.playConfirm();
+            this.suppressClickUntil = this.time.now + 220;
             this.subScreen = 'theme_select';
             this.themeFocusRow = 'themes';
             this.selectedGenderIdx = getHeroGender() === 'girl' ? 1 : 0;
@@ -1543,6 +1582,7 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5);
     if (this.subScreen === 'main') {
       titleText.setInteractive({ useHandCursor: false }).on('pointerdown', () => {
+        if (this.starting || this.devModeOpen || this.time.now < this.suppressClickUntil) return;
         const now = this.time.now;
         if (now - this.titleSecretLastTap > 2500) {
           this.titleSecretTapCount = 1;
@@ -4341,8 +4381,13 @@ export class TitleScene extends Phaser.Scene {
   public toggleDevMode(force?: boolean): void {
     const next = typeof force === 'boolean' ? force : !this.devModeOpen;
     this.devModeOpen = next;
+    this.uiGeneration += 1;
+    this.pointerGesture = undefined;
+    this.activeScrollDrag = undefined;
+    this.devModalDownBtnIdx = null;
     if (!this.devModalLayer) return;
     if (!next) {
+      this.suppressClickUntil = this.time.now + 280;
       this.devModalLayer.removeAll(true);
       this.devModalLayer.setAlpha(1);
       this.devStatusText = undefined;
@@ -4406,6 +4451,7 @@ export class TitleScene extends Phaser.Scene {
     this.devModalLayer.removeAll(true);
     this.devModalLayer.setAlpha(1);
     this.devModalButtons = [];
+    this.devModalDownBtnIdx = null;
 
     const w = this.scale.width;
     const h = this.scale.height;
@@ -4413,11 +4459,19 @@ export class TitleScene extends Phaser.Scene {
     const isShortLandscape = !isPortrait && h < 500;
     const isCompact = w < 700 || isShortLandscape;
 
-    // Dim backdrop (consumes pointer events behind the modal)
+    // Dim backdrop (consumes all pointer events behind the modal)
     const dim = this.add
       .rectangle(0, 0, w, h, 0x160e20, 0.74)
       .setOrigin(0, 0)
-      .setInteractive();
+      .setInteractive()
+      .on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+        this.devModalDownBtnIdx = null;
+        ev.stopPropagation();
+      })
+      .on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+        this.devModalDownBtnIdx = null;
+        ev.stopPropagation();
+      });
     this.devModalLayer.add(dim);
 
     const panelW = isPortrait
@@ -4515,10 +4569,23 @@ export class TitleScene extends Phaser.Scene {
             this.refreshDevModalFocusVisuals();
           }
         })
-        .on('pointerdown', () => {
+        .on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+          ev.stopPropagation();
+          this.devModalDownBtnIdx = btnIndex;
           this.devModalFocusIdx = btnIndex;
           this.refreshDevModalFocusVisuals();
+        })
+        .on('pointerup', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+          ev.stopPropagation();
+          const matched = this.devModalDownBtnIdx === btnIndex;
+          this.devModalDownBtnIdx = null;
+          if (!matched || !this.devModeOpen) return;
           onClick();
+        })
+        .on('pointerout', () => {
+          if (this.devModalDownBtnIdx === btnIndex) {
+            this.devModalDownBtnIdx = null;
+          }
         });
       c.add(hit);
 

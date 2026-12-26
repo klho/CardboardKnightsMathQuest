@@ -145,7 +145,6 @@ const FINAL_BOSS_DEF: MinibossDef = {
 interface TierTheme {
   tier: number;
   realmName: string;
-  bgTint: number;
   doorTint: number;
   washColor: number;
   washAlpha: number;
@@ -159,7 +158,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 1,
     realmName: 'Sunny Courtyard',
-    bgTint: 0xffffff,
     doorTint: 0xffffff,
     washColor: 0xfff3c4,
     washAlpha: 0.06,
@@ -171,7 +169,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 2,
     realmName: 'Azure Sky Gallery',
-    bgTint: 0xcbe8ff,
     doorTint: 0xd9f0ff,
     washColor: 0x29b6f6,
     washAlpha: 0.22,
@@ -183,7 +180,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 3,
     realmName: 'Amber Sunset Hall',
-    bgTint: 0xffcfa0,
     doorTint: 0xffd7b0,
     washColor: 0xff8f00,
     washAlpha: 0.24,
@@ -195,7 +191,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 4,
     realmName: 'Twilight Amethyst Keep',
-    bgTint: 0xd2b3ff,
     doorTint: 0xdfc8ff,
     washColor: 0x6a1b9a,
     washAlpha: 0.28,
@@ -207,7 +202,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 5,
     realmName: 'Starlight Spire',
-    bgTint: 0xffaeb8,
     doorTint: 0xffc4cc,
     washColor: 0x880e4f,
     washAlpha: 0.3,
@@ -219,7 +213,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 6,
     realmName: 'Emerald Conservatory',
-    bgTint: 0xb8f0dc,
     doorTint: 0xcdf5e6,
     washColor: 0x00796b,
     washAlpha: 0.24,
@@ -231,7 +224,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 7,
     realmName: 'Moonlit Sapphire Vault',
-    bgTint: 0xb5d6ff,
     doorTint: 0xc9e2ff,
     washColor: 0x1565c0,
     washAlpha: 0.28,
@@ -243,7 +235,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 8,
     realmName: 'Golden Crown Citadel',
-    bgTint: 0xffe5a3,
     doorTint: 0xffecbd,
     washColor: 0xf9a825,
     washAlpha: 0.24,
@@ -255,7 +246,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 9,
     realmName: 'Aurora Prism Belfry',
-    bgTint: 0xf8bfe8,
     doorTint: 0xfad2ef,
     washColor: 0xad1457,
     washAlpha: 0.27,
@@ -267,7 +257,6 @@ const TIER_THEMES: TierTheme[] = [
   {
     tier: 10,
     realmName: 'Celestial Star Summit',
-    bgTint: 0xc2c8ff,
     doorTint: 0xd4d9ff,
     washColor: 0x283593,
     washAlpha: 0.3,
@@ -444,6 +433,8 @@ export class GameScene extends Phaser.Scene {
   private muteLabel?: Phaser.GameObjects.Text;
 
   private onResizeBound?: () => void;
+  private onHeroLoadCompleteBound?: () => void;
+  private atmosphereTween?: Phaser.Tweens.Tween;
 
   constructor() {
     super({ key: 'GameScene' });
@@ -674,10 +665,19 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       unsubMute();
       gameAudio.setBgmTrack('bgm');
+      if (this.onHeroLoadCompleteBound) {
+        this.load.off(Phaser.Loader.Events.COMPLETE, this.onHeroLoadCompleteBound);
+        this.onHeroLoadCompleteBound = undefined;
+      }
+      if (this.atmosphereTween) {
+        this.atmosphereTween.stop();
+        this.atmosphereTween = undefined;
+      }
       if (this.bossIdleTween) {
         this.bossIdleTween.stop();
         this.bossIdleTween = undefined;
       }
+      this.tweens.killAll();
       this.ambientMotes = [];
       if (this.onResizeBound) {
         this.scale.off('resize', this.onResizeBound);
@@ -693,6 +693,11 @@ export class GameScene extends Phaser.Scene {
     const prevTheme = getTierTheme(this.appliedThemeTier);
     this.appliedThemeTier = tier;
 
+    if (this.atmosphereTween) {
+      this.atmosphereTween.stop();
+      this.atmosphereTween = undefined;
+    }
+
     if (!animate) {
       this.bgAtmosphere.setFillStyle(theme.washColor, theme.washAlpha);
       for (const m of this.ambientMotes) {
@@ -701,23 +706,32 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const fromWash = Phaser.Display.Color.IntegerToColor(prevTheme.washColor);
-    const toWash = Phaser.Display.Color.IntegerToColor(theme.washColor);
+    const fromR = (prevTheme.washColor >> 16) & 0xff;
+    const fromG = (prevTheme.washColor >> 8) & 0xff;
+    const fromB = prevTheme.washColor & 0xff;
+    const toR = (theme.washColor >> 16) & 0xff;
+    const toG = (theme.washColor >> 8) & 0xff;
+    const toB = theme.washColor & 0xff;
     const fromAlpha = prevTheme.washAlpha;
     const toAlpha = theme.washAlpha;
 
-    this.tweens.addCounter({
+    this.atmosphereTween = this.tweens.addCounter({
       from: 0,
-      to: 100,
+      to: 1,
       duration: 480,
       ease: 'Sine.easeInOut',
       onUpdate: (tw) => {
         if (!this.bgAtmosphere?.active) return;
-        const v = tw.getValue() ?? 0;
-        const cWash = Phaser.Display.Color.Interpolate.ColorWithColor(fromWash, toWash, 100, v);
-        const washHex = Phaser.Display.Color.GetColor(cWash.r, cWash.g, cWash.b);
-        const washAlpha = fromAlpha + ((toAlpha - fromAlpha) * v) / 100;
+        const frac = tw.getValue() ?? 0;
+        const r = Math.round(fromR + (toR - fromR) * frac);
+        const g = Math.round(fromG + (toG - fromG) * frac);
+        const b = Math.round(fromB + (toB - fromB) * frac);
+        const washHex = (r << 16) | (g << 8) | b;
+        const washAlpha = fromAlpha + (toAlpha - fromAlpha) * frac;
         this.bgAtmosphere.setFillStyle(washHex, washAlpha);
+      },
+      onComplete: () => {
+        this.atmosphereTween = undefined;
       },
     });
 
@@ -971,7 +985,11 @@ export class GameScene extends Phaser.Scene {
         this.knight.stop();
         this.knight.setTexture(staticKey).setOrigin(0.5, 1.0);
       }
-      this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      if (this.onHeroLoadCompleteBound) {
+        this.load.off(Phaser.Loader.Events.COMPLETE, this.onHeroLoadCompleteBound);
+      }
+      this.onHeroLoadCompleteBound = () => {
+        this.onHeroLoadCompleteBound = undefined;
         if (
           this.scene.isActive() &&
           this.knight?.active &&
@@ -983,7 +1001,8 @@ export class GameScene extends Phaser.Scene {
             this.phase === 'walking' ? 'knight_walk' : 'knight_idle';
           playKnightAnim(this, this.knight, animNow, false, 1, undefined, themeId, gender);
         }
-      });
+      };
+      this.load.once(Phaser.Loader.Events.COMPLETE, this.onHeroLoadCompleteBound);
       if (!this.load.isLoading()) {
         this.load.start();
       }
@@ -1427,10 +1446,11 @@ export class GameScene extends Phaser.Scene {
       this.timerBarFill.setData('lastFillW', fillW);
       this.timerBarFill.setData('lastColor', color);
     }
-    const icon = this.speedrunVariant === 'time_bonus' ? '⚡' : '⏳';
-    const nextText = `${icon} ${Math.ceil(Math.max(0, this.timeRemaining))}s`;
-    if (this.timerLabel.text !== nextText) {
-      this.timerLabel.setText(nextText);
+    const secs = Math.ceil(Math.max(0, this.timeRemaining));
+    if (this.timerLabel.getData('lastSec') !== secs) {
+      const icon = this.speedrunVariant === 'time_bonus' ? '⚡' : '⏳';
+      this.timerLabel.setText(`${icon} ${secs}s`);
+      this.timerLabel.setData('lastSec', secs);
     }
   }
 
